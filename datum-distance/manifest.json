@@ -1,0 +1,9 @@
+{
+  "url": "https://YOUR-HOST/datum-distance/index.html",
+  "title": "Datum Distance",
+  "icon": "https://YOUR-HOST/datum-distance/icon.svg",
+  "infoUrl": "https://YOUR-HOST/datum-distance/README.md",
+  "description": "Pick a datum, choose X, Y or Z, and color objects by their distance from the datum with labels in the 3D view.",
+  "enabled": true,
+  "extensionType": ["3dviewer"]
+}
