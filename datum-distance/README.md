@@ -54,6 +54,20 @@ Then edit `manifest.json` and replace `https://YOUR-HOST/datum-distance/` with y
 6. Click a row in the results to select the object and zoom to it. Use **Download CSV** or **Copy** to export.
 7. **Clear** removes the colors and labels.
 
+## Point files
+
+Under **Objects**, choose **Points from file**, then **Choose point file…**. The points are drawn as markers in the 3D view and the camera zooms to them. After that, everything works the same as with model objects: set a datum, pick X, Y or Z, choose a color mode, and press **Color & measure**.
+
+- **Accepted layouts**: one point per line. Values can be separated by commas, spaces, tabs or semicolons. Blank lines, header rows and lines starting with `#` or `//` are skipped.
+  - `X,Y,Z` (for example `5.513,-4.69523,244.718`)
+  - `ID,X,Y,Z[,description]`
+  - `N,E,Z` and `ID,N,E,Z[,description]` (PNEZD). Northing becomes Y and easting becomes X.
+- **Auto-detect** looks at the first data line. Four values with a leading integer or text are read as an ID followed by coordinates. A header row such as `Point,Northing,Easting,Elevation` switches the reading to N,E order. Headerless PNEZD files can't be told apart from ID,X,Y,Z files, so pick **ID, N, E, Z** for those.
+- **File units**: m, mm, ft, US survey ft or in. Changing the units, the column order or the shift re-reads the file straight away.
+- **Shift file coordinates**: adds ΔX/ΔY/ΔZ (in file units) to every point. Use it if the file uses a different origin from the model as shown in the viewer.
+- Points are named `Pt <ID>`, or `Pt <line number>` when there is no ID, with any description added. The CSV export lists the file name in the Model column.
+- **Remove** takes the points out of the view. Closing the extension removes them too.
+
 ## Notes and limits
 
 - Distances are signed: + means the object is in the positive axis direction from the datum. Turn on *Unsigned* under Label options if you only want magnitudes on the labels.

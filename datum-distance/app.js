@@ -23,7 +23,7 @@
   const CHUNK = 500;
 
   // ---------- settings persistence (best effort) ----------
-  const SETTINGS = ["datumRef", "targets", "objRef", "units", "decimals", "colorMode", "range", "tol", "maxLabels", "leader"];
+  const SETTINGS = ["datumRef", "targets", "objRef", "units", "decimals", "colorMode", "range", "tol", "maxLabels", "leader", "pfFormat", "pfUnits"];
   const CHECKS = ["labels", "showAbs"];
   function loadSettings() {
     try {
@@ -273,6 +273,155 @@
     }
   }
 
+  // ---------- points from file ----------
+  // Raw values are kept in file units so changing units/format/shift re-applies without re-uploading.
+  const FILE_M = { m: 1, mm: 0.001, ft: 0.3048, usft: 1200 / 3937, in: 0.0254 };
+  const NUM = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
+  const file = { name: "", text: "", raw: [], markupIds: [], format: "" };
+
+  function parsePoints(text, format) {
+    const pts = [];
+    let skipped = 0, neHeader = false, used = format === "auto" ? null : format;
+    const lines = text.replace(/^﻿/, "").split(/\r?\n/);
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || /^(#|\/\/|;|%)/.test(line)) continue;
+      const t = line.split(/[\s,;]+/).filter(Boolean);
+      if (!used) { // decide from the first data line, then apply it to the whole file
+        if (t.length >= 4 && NUM.test(t[1]) && NUM.test(t[2]) && NUM.test(t[3]) && (!NUM.test(t[0]) || /^\d+$/.test(t[0]))) used = neHeader ? "pnez" : "ixyz";
+        else if (t.length >= 3 && NUM.test(t[0]) && NUM.test(t[1]) && NUM.test(t[2])) used = neHeader ? "nez" : "xyz";
+        else {
+          // a header row: northing listed before easting means N,E order (e.g. "Point,Northing,Easting,Elevation")
+          const h = t.map((x) => x.toLowerCase());
+          const iN = h.findIndex((x) => /^(n|north|northing|y)$/.test(x)), iE = h.findIndex((x) => /^(e|east|easting|x)$/.test(x));
+          if (iN >= 0 && iE >= 0) neHeader = iN < iE;
+          skipped++; continue;
+        }
+      }
+      const hasId = used === "ixyz" || used === "pnez";
+      const o = hasId ? 1 : 0;
+      const v = [t[o], t[o + 1], t[o + 2]];
+      if (t.length < o + 3 || !v.every((s) => NUM.test(s))) { skipped++; continue; }
+      const [a, b, c] = v.map(Number);
+      const ne = used === "nez" || used === "pnez"; // northing = Y, easting = X
+      const id = hasId ? t[0] : String(pts.length + 1);
+      const desc = t.slice(o + 3).join(" ");
+      pts.push({ id, desc, x: ne ? b : a, y: ne ? a : b, z: c });
+    }
+    return { pts, skipped, used: used || format };
+  }
+
+  function filePoints() {
+    const f = FILE_M[$("pfUnits").value] || 1;
+    const s = ["pfDX", "pfDY", "pfDZ"].map((id) => parseFloat($(id).value) || 0);
+    return file.raw.map((r) => ({
+      name: `Pt ${r.id}${r.desc ? " · " + r.desc : ""}`,
+      p: { x: (r.x + s[0]) * f, y: (r.y + s[1]) * f, z: (r.z + s[2]) * f },
+    }));
+  }
+
+  async function removeFileMarkers() {
+    if (file.markupIds.length) { try { await state.api.markup.removeMarkups(file.markupIds); } catch (e) {} }
+    file.markupIds = [];
+  }
+
+  // rows: optional [{p,color}] to color; otherwise neutral grey
+  async function drawFileMarkers(rows) {
+    if (!state.api) return;
+    await removeFileMarkers();
+    const list = rows || filePoints().map((fp) => ({ p: fp.p, color: { r: 80, g: 86, b: 94 } }));
+    const markups = list.map((r) => ({ color: { ...r.color, a: 255 }, start: mmPick(r.p) }));
+    for (const part of chunks(markups, 200)) {
+      const res = await state.api.markup.addSinglePointMarkups(part);
+      (res || []).forEach((m) => m.id !== undefined && file.markupIds.push(m.id));
+    }
+  }
+
+  function pointsExtent(pts) {
+    const mn = { x: Infinity, y: Infinity, z: Infinity }, mx = { x: -Infinity, y: -Infinity, z: -Infinity };
+    pts.forEach(({ p }) => AXES.forEach((a) => { mn[a] = Math.min(mn[a], p[a]); mx[a] = Math.max(mx[a], p[a]); }));
+    return { min: mn, max: mx };
+  }
+
+  // dir: unit-ish vector from the target toward the camera (default: a SW three-quarter view)
+  async function lookAtPoint(c, size, dir) {
+    const s = Math.max(size, 2), d = dir || { x: -0.6, y: -0.9, z: 0.7 };
+    try {
+      await state.api.viewer.setCamera(
+        { position: { x: c.x + d.x * s, y: c.y + d.y * s, z: c.z + d.z * s }, lookAt: c, upDirection: { x: 0, y: 0, z: 1 } },
+        { animationTime: 400 }
+      );
+    } catch (e) { /* camera move is a convenience */ }
+  }
+
+  async function zoomToPoints() {
+    const pts = filePoints();
+    if (!pts.length) return;
+    const e = pointsExtent(pts);
+    const c = { x: (e.min.x + e.max.x) / 2, y: (e.min.y + e.max.y) / 2, z: (e.min.z + e.max.z) / 2 };
+    const dx = e.max.x - e.min.x, dy = e.max.y - e.min.y;
+    // long, narrow sets (a wall line, a curb, a row of anchors) read best from the side
+    let dir;
+    if (dx > 3 * dy) dir = { x: 0, y: -0.75, z: 0.35 };
+    else if (dy > 3 * dx) dir = { x: -0.75, y: 0, z: 0.35 };
+    await lookAtPoint(c, Math.max(dx, dy, e.max.z - e.min.z), dir);
+  }
+
+  function describeFile() {
+    const info = $("pfInfo");
+    if (!file.raw.length) { info.className = "hint"; return; }
+    const pts = filePoints(), e = pointsExtent(pts);
+    const rng = (a) => `${a.toUpperCase()} ${fmt(e.min[a])} to ${fmt(e.max[a])}`;
+    const fmtName = { xyz: "X, Y, Z", ixyz: "ID, X, Y, Z", nez: "N, E, Z", pnez: "ID, N, E, Z" }[file.format] || file.format;
+    info.className = "hint ok";
+    info.innerHTML = `<b>${esc(file.name)}</b>: ${pts.length.toLocaleString()} points (${esc(fmtName)})` +
+      (file.skipped ? `, ${file.skipped} line${file.skipped > 1 ? "s" : ""} skipped` : "") +
+      `<br>${esc(rng("x"))}<br>${esc(rng("y"))}<br>${esc(rng("z"))}`;
+  }
+
+  async function applyFile(rezoom) {
+    const r = parsePoints(file.text, $("pfFormat").value);
+    file.raw = r.pts; file.skipped = r.skipped; file.format = r.used;
+    $("btnPtsZoom").disabled = $("btnPtsRemove").disabled = !file.raw.length;
+    if (!file.raw.length) {
+      await removeFileMarkers();
+      $("pfInfo").className = "hint err";
+      $("pfInfo").textContent = `No points found in ${file.name}. Each line needs at least three numbers (X, Y, Z), optionally after a point ID.`;
+      return;
+    }
+    describeFile();
+    await clearOutput(true);
+    await drawFileMarkers();
+    if (rezoom) await zoomToPoints();
+  }
+
+  async function loadPointFile(f) {
+    if (!f) return;
+    if (f.size > 20 * 1024 * 1024) return msg("That file is over 20 MB; split it into smaller files.", "err");
+    file.name = f.name;
+    file.text = await f.text();
+    $("targets").value = "file";
+    syncTargets();
+    await applyFile(true);
+    if (file.raw.length) msg(`Loaded ${file.raw.length.toLocaleString()} points. Set a datum, choose X, Y or Z, then Color & measure.`, "ok");
+  }
+
+  async function removeFile() {
+    await clearOutput(true);
+    await removeFileMarkers();
+    Object.assign(file, { name: "", text: "", raw: [], format: "" });
+    $("pointFile").value = "";
+    $("btnPtsZoom").disabled = $("btnPtsRemove").disabled = true;
+    $("pfInfo").className = "hint";
+    $("pfInfo").textContent = "Point file removed.";
+  }
+
+  function syncTargets() {
+    const isFile = $("targets").value === "file";
+    $("fileBox").classList.toggle("hidden", !isFile);
+    $("objRefWrap").style.display = isFile ? "none" : "contents";
+  }
+
   // ---------- markups ----------
   const mmPick = (p) => ({ positionX: p.x * 1000, positionY: p.y * 1000, positionZ: p.z * 1000 });
   let datumMarkupIds = [];
@@ -300,7 +449,7 @@
     const L = leaderM();
     const markups = pick.map((r) => ({
       color: { ...r.color, a: 255 },
-      start: { ...mmPick(r.p), modelId: r.modelId, objectId: r.id },
+      start: r.modelId === null ? mmPick(r.p) : { ...mmPick(r.p), modelId: r.modelId, objectId: r.id },
       end: mmPick({ x: r.p.x, y: r.p.y, z: r.p.z + L }),
       text: unsigned ? fmt(Math.abs(r.d)) : fmt(r.d, true),
     }));
@@ -321,8 +470,10 @@
     msg("Measuring…");
     try {
       await clearOutput(false);
-      const groups = await getTargetIds();
-      const total = groups.reduce((s, g) => s + g.ids.length, 0);
+      const fromFile = $("targets").value === "file";
+      if (fromFile && !file.raw.length) { $("btnRun").disabled = false; return msg("Choose a point file first.", "err"); }
+      const groups = fromFile ? [] : await getTargetIds();
+      const total = fromFile ? file.raw.length : groups.reduce((s, g) => s + g.ids.length, 0);
       if (!total) {
         $("btnRun").disabled = false;
         return msg($("targets").value === "selected" ? "Select the objects to measure first." : "No visible objects found.", "err");
@@ -333,6 +484,7 @@
 
       const axis = state.axis, ref = $("objRef").value, datumV = state.datum[axis];
       const rows = [];
+      if (fromFile) filePoints().forEach((fp, i) => rows.push({ modelId: null, id: i, name: fp.name, p: fp.p, d: fp.p[axis] - datumV }));
       for (const g of groups) {
         const boxes = await boundingBoxes(g.modelId, g.ids);
         const names = await objectNames(g.modelId, boxes.map((b) => b.id));
@@ -350,6 +502,7 @@
       const batches = new Map(); // modelId|hex -> {modelId, color, ids}
       rows.forEach((r) => {
         r.color = cz.color(r.d);
+        if (r.modelId === null) return; // file points are colored as markers below
         const k = r.modelId + "|" + hex(r.color);
         if (!batches.has(k)) batches.set(k, { modelId: r.modelId, color: r.color, ids: [] });
         batches.get(k).ids.push(r.id);
@@ -366,6 +519,8 @@
         b.ids.forEach((id) => state.colored.get(b.modelId).add(id));
       }
 
+      if (fromFile) await drawFileMarkers(rows);
+
       let labeled = 0;
       if ($("labels").checked) { msg("Adding labels…"); labeled = await addLabels(rows); }
       await drawDatumMarker().catch(() => {});
@@ -373,7 +528,7 @@
       state.results = rows;
       renderResults(cz.legend);
       const lblNote = $("labels").checked ? (labeled < rows.length ? ` Labeled the ${labeled} farthest.` : " All labeled.") : "";
-      msg(`Measured ${rows.length.toLocaleString()} object${rows.length > 1 ? "s" : ""} along ${axis.toUpperCase()}.${lblNote}`, "ok");
+      msg(`Measured ${rows.length.toLocaleString()} ${fromFile ? "point" : "object"}${rows.length > 1 ? "s" : ""} along ${axis.toUpperCase()}.${lblNote}`, "ok");
     } catch (e) {
       console.error(e);
       msg("Something went wrong: " + (e && e.message ? e.message : e), "err");
@@ -381,7 +536,7 @@
     $("btnRun").disabled = false;
   }
 
-  async function clearOutput(all) {
+  async function clearOutput(all, dropPoints) {
     const api = state.api;
     if (!api) return;
     for (const [modelId, set] of state.colored) {
@@ -395,8 +550,11 @@
     if (all) {
       if (datumMarkupIds.length) { try { await api.markup.removeMarkups(datumMarkupIds); } catch (e) {} }
       datumMarkupIds = [];
+      const hadColoredPoints = state.results.some((r) => r.modelId === null);
       state.results = [];
       $("results").classList.add("hidden");
+      if (dropPoints) await removeFileMarkers();
+      else if (hadColoredPoints && file.raw.length) await drawFileMarkers();
     }
   }
 
@@ -434,6 +592,7 @@
 
   async function focusObject(r) {
     if (!r) return;
+    if (r.modelId === null) return lookAtPoint(r.p, 6);
     const sel = { modelObjectIds: [{ modelId: r.modelId, objectRuntimeIds: [r.id] }] };
     try { await state.api.viewer.setSelection(sel, "set"); await state.api.viewer.setCamera(sel); } catch (e) {}
   }
@@ -445,7 +604,7 @@
     const lines = [[`Object`, `Model`, `RuntimeId`, `X (${u})`, `Y (${u})`, `Z (${u})`, `Distance ${axis} (${u})`, `Color`].join(",")];
     const dp = unit() === "ftin" ? 4 : decimals();
     state.results.forEach((r) => lines.push([
-      `"${r.name.replace(/"/g, '""')}"`, r.modelId, r.id,
+      `"${r.name.replace(/"/g, '""')}"`, r.modelId === null ? `"${file.name.replace(/"/g, '""')}"` : r.modelId, r.modelId === null ? "" : r.id,
       toUnit(r.p.x).toFixed(dp), toUnit(r.p.y).toFixed(dp), toUnit(r.p.z).toFixed(dp), toUnit(r.d).toFixed(dp), hex(r.color),
     ].join(",")));
     const d = state.datum;
@@ -457,12 +616,18 @@
   function onEvent(event, args) {
     switch (event) {
       case "viewer.onPicked": onPicked(args && args.data); break;
-      case "extension.closing": clearOutput(true); break;
+      case "extension.closing": clearOutput(true, true); break;
       default: break;
     }
   }
 
   function wireUI() {
+    $("targets").onchange = () => { syncTargets(); saveSettings(); };
+    $("pointFile").onchange = (e) => loadPointFile(e.target.files && e.target.files[0]).catch((err) => msg("Couldn't read the file: " + (err.message || err), "err"));
+    $("btnPtsZoom").onclick = zoomToPoints;
+    $("btnPtsRemove").onclick = removeFile;
+    ["pfFormat", "pfUnits", "pfDX", "pfDY", "pfDZ"].forEach((id) => ($(id).onchange = () => { saveSettings(); if (file.text) applyFile(false); }));
+
     $("btnPick").onclick = startPick;
     $("btnFromSel").onclick = datumFromSelection;
     $("btnRun").onclick = run;
@@ -490,7 +655,7 @@
     $("colorMode").onchange();
 
     const onFormatChange = () => {
-      renderDatum(); saveSettings();
+      renderDatum(); saveSettings(); describeFile();
       if (state.results.length) run(); // refresh 3D labels in the new format
     };
     $("units").onchange = onFormatChange;
@@ -527,7 +692,9 @@
   // ---------- boot ----------
   async function init() {
     loadSettings();
+    if ($("targets").value === "file") $("targets").value = "selected"; // no file is loaded on a fresh open
     wireUI();
+    syncTargets();
     renderDatum();
     const WS = window.__demoHost || window.TrimbleConnectWorkspace;
     if (!WS) {
@@ -543,6 +710,9 @@
     }
   }
 
-  window.addEventListener("beforeunload", () => { clearOutput(true); });
+  // Lets the demo page hand the panel a sample file without a file picker.
+  window.DatumDistance = { loadPointText: (name, text) => loadPointFile({ name, size: text.length, text: async () => text }) };
+
+  window.addEventListener("beforeunload", () => { clearOutput(true, true); });
   init();
 })();

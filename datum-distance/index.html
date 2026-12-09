@@ -60,6 +60,11 @@
     #msg { padding: 8px 12px; font-size: 12px; min-height: 20px; }
     #msg.err { color: var(--err); } #msg.ok { color: var(--ok); }
     .hidden { display: none !important; }
+    .filebox { background: var(--bg2); border-radius: 6px; padding: 8px; margin-bottom: 6px; }
+    .filebtn { position: relative; overflow: hidden; display: inline-block; border: 1px solid var(--blue); background: var(--blue); color: #fff !important; border-radius: 4px; padding: 5px 10px; cursor: pointer; }
+    .filebtn:hover { background: var(--blue-d); }
+    .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+    #pfInfo.ok { color: var(--ok); } #pfInfo.err { color: var(--err); }
     details summary { cursor: pointer; color: var(--blue); font-size: 12px; margin-top: 4px; }
   </style>
 </head>
@@ -101,13 +106,51 @@
       <select id="targets">
         <option value="selected">Selected objects</option>
         <option value="visible">All visible objects</option>
+        <option value="file">Points from file</option>
       </select>
-      <label>at</label>
-      <select id="objRef" title="Which point of each object is measured">
-        <option value="center">Center</option>
-        <option value="min">Low side</option>
-        <option value="max">High side</option>
-      </select>
+      <span id="objRefWrap" style="display:contents">
+        <label>at</label>
+        <select id="objRef" title="Which point of each object is measured">
+          <option value="center">Center</option>
+          <option value="min">Low side</option>
+          <option value="max">High side</option>
+        </select>
+      </span>
+    </div>
+    <div id="fileBox" class="filebox hidden">
+      <div class="row">
+        <label class="filebtn">Choose point file…<input type="file" id="pointFile" accept=".txt,.csv,.xyz,.pts,.pnezd,text/plain,text/csv" /></label>
+        <button id="btnPtsZoom" disabled>Zoom to points</button>
+        <button id="btnPtsRemove" disabled>Remove</button>
+      </div>
+      <div class="row">
+        <label>Columns</label>
+        <select id="pfFormat" title="Column order in the file">
+          <option value="auto">Auto-detect</option>
+          <option value="xyz">X, Y, Z</option>
+          <option value="ixyz">ID, X, Y, Z</option>
+          <option value="nez">N, E, Z</option>
+          <option value="pnez">ID, N, E, Z (PNEZD)</option>
+        </select>
+        <label>File units</label>
+        <select id="pfUnits">
+          <option value="m">m</option>
+          <option value="mm">mm</option>
+          <option value="ft">ft</option>
+          <option value="usft">US survey ft</option>
+          <option value="in">in</option>
+        </select>
+      </div>
+      <details>
+        <summary>Shift file coordinates</summary>
+        <p class="hint">Added to every point, in file units. Use this if the file is in a different origin than the model.</p>
+        <div class="row" style="margin-top:4px">
+          <label>ΔX</label><input type="number" step="any" id="pfDX" value="0" style="width:72px" />
+          <label>ΔY</label><input type="number" step="any" id="pfDY" value="0" style="width:72px" />
+          <label>ΔZ</label><input type="number" step="any" id="pfDZ" value="0" style="width:72px" />
+        </div>
+      </details>
+      <div id="pfInfo" class="hint">Accepts .txt or .csv: one point per line, values separated by commas, spaces, tabs or semicolons. Header and # comment lines are skipped.</div>
     </div>
     <div class="row">
       <label>Units</label>
