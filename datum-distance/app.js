@@ -466,7 +466,6 @@
 
   // ---- datum from the model: a point, a face or a vertex, using the viewer's own snapping ----
   const PICK_MODES = {
-    point: { btn: "btnPick", label: "Pick point", snap: undefined, text: "Click a point on the model" },
     face: { btn: "btnFace", label: "Select Face", snap: ["surface"], text: "Click a face of an object" },
     vertex: { btn: "btnVertex", label: "Select Vertex", snap: ["point"], text: "Click near a corner of an object" },
   };
@@ -532,7 +531,6 @@
       }
       return setDatum(p, `Face${on}${unitNote}.${note}`);
     }
-    setDatum(p, `Picked point${unitNote}.`);
   }
 
   // ---------- measure ----------
@@ -634,7 +632,6 @@
     $("btnPtsRemove").onclick = removeFile;
     ["pfFormat", "pfUnits", "pfDX", "pfDY", "pfDZ"].forEach((id) => ($(id).onchange = () => { saveSettings(); if (file.text) applyFile(false); }));
 
-    $("btnPick").onclick = () => startPick("point");
     $("btnFace").onclick = () => startPick("face");
     $("btnVertex").onclick = () => startPick("vertex");
     $("btnHigh").onclick = () => datumFromExtreme("max");
