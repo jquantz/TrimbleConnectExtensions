@@ -18,8 +18,10 @@
     picking: false,
     results: [],          // [{id,name,p,d,color}]
     labelIds: [],         // text markups on the points
-    pointIds: [],         // freeline "sphere" markups at the points
-    ptSize: 0.04,         // marker diameter, meters
+    pointIds: [],         // wireframe markups at the points (fallback style)
+    icons: [],            // shaded sphere icons at the points
+    ptSize: 0.0127,       // marker diameter, meters (1/2")
+    leader: 0.3048,       // label leader length, meters (1')
     datumIds: [],         // datum marker markups
     sort: { key: "d", dir: -1 },
     tol: { lo: -0.01, hi: 0.01 }, // meters
@@ -29,7 +31,7 @@
 
   // ---------- settings persistence (best effort) ----------
   const KEY = "datumDistance.v3";
-  const SELECTS = ["datumRef", "units", "colorMode", "leader", "pfFormat", "pfUnits"];
+  const SELECTS = ["datumRef", "units", "colorMode", "pointStyle", "pfFormat", "pfUnits"];
   function loadSettings() {
     try {
       const s = JSON.parse(localStorage.getItem(KEY) || "{}");
@@ -38,14 +40,15 @@
       if (s.axis) state.axis = s.axis;
       if (s.tol && isFinite(s.tol.lo) && isFinite(s.tol.hi)) state.tol = s.tol;
       if (s.range === null || isFinite(s.range)) state.range = s.range ?? null;
-      if (isFinite(s.ptSize) && s.ptSize > 0) state.ptSize = s.ptSize;
+      if (isFinite(s.ptDia) && s.ptDia > 0) state.ptSize = s.ptDia;
+      if (isFinite(s.leaderLen) && s.leaderLen >= 0) state.leader = s.leaderLen;
       if (s.showLabels !== undefined) $("showLabels").checked = s.showLabels;
       return s;
     } catch (e) { return {}; }
   }
   function saveSettings() {
     try {
-      const s = { axis: state.axis, tol: state.tol, range: state.range, ptSize: state.ptSize, showAbs: $("showAbs").checked, showLabels: $("showLabels").checked, precision: $("precision").value };
+      const s = { axis: state.axis, tol: state.tol, range: state.range, ptDia: state.ptSize, leaderLen: state.leader, showAbs: $("showAbs").checked, showLabels: $("showLabels").checked, precision: $("precision").value };
       SELECTS.forEach((k) => (s[k] = $(k).value));
       localStorage.setItem(KEY, JSON.stringify(s));
     } catch (e) { /* storage unavailable */ }
@@ -168,6 +171,7 @@
     $("tolHi").value = lenStr(state.tol.hi, true);
     $("range").value = state.range ? lenStr(state.range) : "";
     $("ptSize").value = lenStr(state.ptSize);
+    $("leader").value = lenStr(state.leader);
     document.querySelectorAll(".tolUnit").forEach((e) => (e.textContent = lenUnitLabel()));
     $("tolWithin").textContent = `${lenStr(state.tol.lo, true)} to ${lenStr(state.tol.hi, true)} ${lenUnitLabel()}`.trim();
     const ph = isFtIn() ? 'e.g. -1/4"' : "e.g. -10";
@@ -182,6 +186,8 @@
     state.range = rs && isFinite(r) && r > 0 ? r : null;
     const ps = parseLen($("ptSize").value);
     if (isFinite(ps) && ps > 0) state.ptSize = ps;
+    const ld = parseLen($("leader").value);
+    if (isFinite(ld) && ld >= 0) state.leader = ld;
     renderLimits();
     if (bad) msg(isFtIn() ? `Couldn't read a tolerance. Use forms like -1/4", 1/2" or 0'-1 1/8".` : "Couldn't read a tolerance; type a number.", "err");
     return !bad;
@@ -303,13 +309,38 @@
 
   // ---------- markups ----------
   const mmPick = (p) => ({ positionX: p.x * 1000, positionY: p.y * 1000, positionZ: p.z * 1000 });
-  const leaderM = () => Math.max(0, parseFloat($("leader").value) || 0);
+  const leaderM = () => Math.max(0, state.leader);
 
   async function removeLabels() {
     const ids = state.labelIds.concat(state.pointIds);
     if (ids.length && state.api) { try { await state.api.markup.removeMarkups(ids); } catch (e) {} }
-    state.labelIds = []; state.pointIds = [];
+    if (state.icons.length && state.api) { try { await state.api.viewer.removeIcon(state.icons); } catch (e) {} }
+    state.labelIds = []; state.pointIds = []; state.icons = [];
   }
+
+  // Shaded sphere image (lit from the upper left) in a given color, cached per color.
+  // Icons always face the camera, so the image reads as a solid ball from every direction.
+  const iconCache = new Map();
+  function sphereIcon(c) {
+    const key = hex(c);
+    if (iconCache.has(key)) return iconCache.get(key);
+    const S = 64, cv = document.createElement("canvas");
+    cv.width = cv.height = S;
+    const g = cv.getContext("2d");
+    const mix = (t, k) => `rgb(${[c.r, c.g, c.b].map((v) => Math.round(v + (t - v) * k)).join(",")})`;
+    const grad = g.createRadialGradient(S * 0.36, S * 0.32, S * 0.03, S * 0.5, S * 0.5, S * 0.5);
+    grad.addColorStop(0, mix(255, 0.75));
+    grad.addColorStop(0.3, mix(255, 0.2));
+    grad.addColorStop(0.75, key);
+    grad.addColorStop(1, mix(0, 0.55));
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 1, 0, Math.PI * 2); g.fill();
+    g.lineWidth = 1.5; g.strokeStyle = mix(0, 0.6); g.stroke();
+    const url = cv.toDataURL("image/png");
+    iconCache.set(key, url);
+    return url;
+  }
+  let iconSeq = 910000;
 
   // A small wireframe sphere: three circles at right angles plus three axis lines,
   // so it reads as a dot from any viewing direction. Sized in model units.
@@ -331,10 +362,18 @@
     if (!state.api) return;
     await removeLabels();
     const r = state.ptSize / 2;
-    const points = items.map((it) => { const color = { ...it.color, a: 255 }; return { color, lines: sphereLines(it.p, r, color) }; });
-    for (const part of chunks(points, 25)) {
-      const res = await state.api.markup.addFreelineMarkups(part);
-      (res || []).forEach((m) => m.id !== undefined && state.pointIds.push(m.id));
+    if ($("pointStyle").value === "shaded") {
+      const icons = items.map((it) => ({ id: ++iconSeq, iconPath: sphereIcon(it.color), position: { ...it.p }, size: state.ptSize }));
+      for (const part of chunks(icons, 100)) {
+        await state.api.viewer.addIcon(part);
+        state.icons.push(...part);
+      }
+    } else {
+      const points = items.map((it) => { const color = { ...it.color, a: 255 }; return { color, lines: sphereLines(it.p, r, color) }; });
+      for (const part of chunks(points, 25)) {
+        const res = await state.api.markup.addFreelineMarkups(part);
+        (res || []).forEach((m) => m.id !== undefined && state.pointIds.push(m.id));
+      }
     }
     if (!$("showLabels").checked) return;
     const L = Math.max(leaderM(), 0.001);
@@ -583,7 +622,8 @@
     $("precision").onchange = () => { renderDatum(); renderLimits(); describeFile(); saveSettings(); rerunIfShown(); };
     $("showAbs").onchange = () => { saveSettings(); rerunIfShown(); };
     const redraw = () => { saveSettings(); if (state.results.length) run(); else if (file.raw.length) drawIdLabels(); };
-    $("leader").onchange = redraw;
+    $("leader").onchange = () => { readLimits(); redraw(); };
+    $("pointStyle").onchange = redraw;
     $("showLabels").onchange = redraw;
     $("ptSize").onchange = () => { readLimits(); redraw(); };
 

@@ -50,10 +50,11 @@ Trimble Connect loads extensions from an **HTTPS URL**. The manifest has to be s
    - **Type it**: enter coordinates in X / Y / Z. Only the box for the direction you're measuring matters, so typing an elevation in Z is enough.
    Once a datum is set, the points are measured straight away.
 3. **Distance**: choose the direction (X, Y or Z), the **Units** (m, mm, ft, in, ft-in) and the **Precision**. For decimal units, precision ranges from 0 to 4 decimal places. For ft-in it ranges from 1" to 1/32". The labels update as soon as you change any of these. Under **Display options**:
-   - **Point diameter**: the size of each point marker, in the distance units (default 40 mm). Markers are drawn at real size, so they stay small next to the model and grow as you zoom in.
+   - **Points**: *Shaded spheres* (default) draws each point as a solid, lit ball in its band color. *Wireframe* draws an outline sphere instead.
+   - **Diameter**: the size of each point, in the distance units (default 1/2"). Points are drawn at real size, so they stay small next to the model and grow as you zoom in.
    - **Show labels**: turn this off to see only the colored points.
-   - **Unsigned**: shows distances without + or −.
-   - **Leader length**: how far each label sits above its point.
+   - **Unsigned**: shows distances without + or −, for example `1/4"` instead of `−1/4"`. Colors still follow the signed value, so a point below the datum stays blue.
+   - **Leader length**: how far each label sits above its point, in the distance units (default 1'-0").
 4. **Color**:
    - *Tolerance bands* (the default): set **Below** and **Above** separately. They don't have to be symmetric, for example −10 mm to +20 mm. Points inside the limits are green, points above are red, and points below are blue. The limits are typed in the same units as the distances. For ft-in they accept `-1/4"`, `3/8"`, `1 1/2"`, `0'-1 1/8"` or a bare number of inches.
    - *Above / below*: a blue-to-red scale centered on the datum. Leave Range blank to fit the data.
@@ -74,11 +75,12 @@ Trimble Connect loads extensions from an **HTTPS URL**. The manifest has to be s
 
 ## Updating the hosted extension
 
-GitHub Pages lets browsers keep a saved copy of files for about 10 minutes. `index.html` loads `app.js?v=4`. When you change `app.js`, raise that number so browsers pick up the new script along with the new page.
+GitHub Pages lets browsers keep a saved copy of files for about 10 minutes. `index.html` loads `app.js?v=5`. When you change `app.js`, raise that number so browsers pick up the new script along with the new page.
 
 ## Notes and limits
 
 - Distances are signed: + means the point is in the positive axis direction from the datum (above it, for Z).
 - The coordinates are those of the Trimble Connect viewer, in meters internally. If your points appear away from the model, the file and the model use different origins: use **Shift file coordinates**.
 - The Workspace API doesn't document the units of a picked point. The extension checks the picked point against the clicked object's geometry and converts from millimeters if it needs to.
+- Shaded spheres use the viewer's icon feature, which always faces the camera, with the diameter given as a real-world size. The Workspace API doesn't document the unit of an icon's size. If the spheres look the same size at every zoom level in Trimble Connect, the viewer is using screen pixels; switch to *Wireframe* until that's adjusted.
 - Labels and colors exist only in your viewer session. They are removed when you close the extension. To keep a result, save a View in Trimble Connect while it's displayed.

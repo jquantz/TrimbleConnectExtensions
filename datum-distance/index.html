@@ -163,16 +163,21 @@
     <details>
       <summary>Display options</summary>
       <div class="row" style="margin-top:6px">
-        <label for="ptSize">Point diameter</label>
+        <label for="pointStyle">Points</label>
+        <select id="pointStyle">
+          <option value="shaded">Shaded spheres</option>
+          <option value="wire">Wireframe</option>
+        </select>
+        <label for="ptSize">diameter</label>
         <input type="text" id="ptSize" style="width:72px" /><span class="tolUnit hint" style="margin:0"></span>
       </div>
       <div class="row">
         <label><input type="checkbox" id="showLabels" checked /> Show labels</label>
-        <label><input type="checkbox" id="showAbs" /> Unsigned</label>
+        <label title="Show distances without + or −. Colors still use the signed value."><input type="checkbox" id="showAbs" /> Unsigned</label>
       </div>
       <div class="row">
         <label for="leader">Leader length</label>
-        <input type="number" id="leader" value="0.3" min="0" step="any" style="width:64px" /><span class="hint" style="margin:0">m</span>
+        <input type="text" id="leader" style="width:72px" /><span class="tolUnit hint" style="margin:0"></span>
       </div>
     </details>
   </section>
@@ -226,6 +231,6 @@
     <p class="hint">Click a row to zoom to that point.</p>
   </section>
 
-  <script src="app.js?v=4"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>
