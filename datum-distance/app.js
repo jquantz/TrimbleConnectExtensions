@@ -32,7 +32,7 @@
 
   // ---------- settings persistence (best effort) ----------
   const KEY = "datumDistance.v3";
-  const SELECTS = ["datumRef", "units", "colorMode", "pointStyle", "pfFormat", "pfUnits"];
+  const SELECTS = ["units", "colorMode", "pointStyle", "pfFormat", "pfUnits"];
   function loadSettings() {
     try {
       const s = JSON.parse(localStorage.getItem(KEY) || "{}");
@@ -464,60 +464,75 @@
     run();
   }
 
-  async function startPick() {
-    if (state.picking) return stopPick();
-    state.picking = true;
-    $("btnPick").textContent = "Cancel pick"; $("btnPick").classList.add("active");
-    msg("Click a point on the model to set the datum.");
-    try { await state.api.viewer.activateTool("picking", { instruction: { title: "MT_Surveyor", text: "Click a point to set the datum", timeout: 5000 } }); } catch (e) {}
+  // ---- datum from the model: a point, a face or a vertex, using the viewer's own snapping ----
+  const PICK_MODES = {
+    point: { btn: "btnPick", label: "Pick point", snap: undefined, text: "Click a point on the model" },
+    face: { btn: "btnFace", label: "Select Face", snap: ["surface"], text: "Click a face of an object" },
+    vertex: { btn: "btnVertex", label: "Select Vertex", snap: ["point"], text: "Click near a corner of an object" },
+  };
+
+  async function startPick(mode) {
+    if (state.picking) { const was = state.picking; await stopPick(); if (was === mode) return msg(""); }
+    const m = PICK_MODES[mode];
+    state.picking = mode;
+    $(m.btn).textContent = "Cancel"; $(m.btn).classList.add("active");
+    msg(`${m.text} to set the datum.`);
+    const opts = { instruction: { title: "MT_Surveyor", text: `${m.text} to set the datum`, timeout: 6000 } };
+    if (m.snap) opts.snapTypes = m.snap;
+    try { await state.api.viewer.activateTool("picking", opts); } catch (e) {}
   }
   async function stopPick() {
     state.picking = false;
-    $("btnPick").textContent = "Pick point"; $("btnPick").classList.remove("active");
+    Object.values(PICK_MODES).forEach((m) => { $(m.btn).textContent = m.label; $(m.btn).classList.remove("active"); });
     try { await state.api.viewer.activateTool("reset"); } catch (e) {}
   }
 
   const validBox = (b) => b && b.min && b.max && AXES.every((a) => isFinite(b.min[a]) && isFinite(b.max[a]));
 
-  // The pick event doesn't document its units; cross-check with the picked object's bounding box (meters).
+  async function objectName(modelId, id) {
+    try {
+      const [pr] = await state.api.viewer.getObjectProperties(modelId, [id]);
+      return (pr && ((pr.product && pr.product.name) || pr.name || pr.class)) || "";
+    } catch (e) { return ""; }
+  }
+
   async function onPicked(d) {
-    if (!state.picking || !d || !d.position) return;
+    const mode = state.picking;
+    if (!mode || !d || !d.position) return;
     await stopPick();
-    let p = { x: d.position.x, y: d.position.y, z: d.position.z }, note = "";
-    if (d.modelId && d.objectRuntimeId !== undefined && d.objectRuntimeId !== null) {
+    let p = { x: d.position.x, y: d.position.y, z: d.position.z }, unitNote = "", name = "";
+    const hasObj = d.modelId && d.objectRuntimeId !== undefined && d.objectRuntimeId !== null;
+    if (hasObj) {
+      // The pick event doesn't document its units; cross-check with the object's bounding box (meters).
       try {
         const [bb] = await state.api.viewer.getObjectBoundingBoxes(d.modelId, [d.objectRuntimeId]);
         if (bb && validBox(bb.boundingBox)) {
           const b = bb.boundingBox, size = Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z), tol = size * 0.05 + 0.05;
           const inside = (q) => AXES.every((a) => q[a] >= b.min[a] - tol && q[a] <= b.max[a] + tol);
           const mm = { x: p.x / 1000, y: p.y / 1000, z: p.z / 1000 };
-          if (!inside(p) && inside(mm)) { p = mm; note = " (converted from mm)"; }
+          if (!inside(p) && inside(mm)) { p = mm; unitNote = " (converted from mm)"; }
         }
       } catch (e) {}
+      name = await objectName(d.modelId, d.objectRuntimeId);
     }
-    setDatum(p, `Picked point${note}.`);
-  }
-
-  async function datumFromSelection() {
-    try {
-      const sel = (await state.api.viewer.getSelection() || []).filter((s) => s.objectRuntimeIds && s.objectRuntimeIds.length);
-      if (!sel.length) return msg("Select one or more model objects first.", "err");
-      const u = { min: { x: Infinity, y: Infinity, z: Infinity }, max: { x: -Infinity, y: -Infinity, z: -Infinity } };
-      let n = 0;
-      for (const g of sel) for (const part of chunks(g.objectRuntimeIds, 500)) {
-        for (const bb of (await state.api.viewer.getObjectBoundingBoxes(g.modelId, part)) || []) {
-          if (!validBox(bb.boundingBox)) continue;
-          n++;
-          AXES.forEach((a) => { u.min[a] = Math.min(u.min[a], bb.boundingBox.min[a]); u.max[a] = Math.max(u.max[a], bb.boundingBox.max[a]); });
+    const on = name ? ` of ${name}` : "";
+    if (mode === "vertex") return setDatum(p, `Vertex${on}${unitNote}.`);
+    if (mode === "face") {
+      // A face square to the measuring direction gives the same datum wherever it is clicked.
+      const n = d.normal, ax = state.axis, A = ax.toUpperCase();
+      const len = n ? Math.hypot(n.x || 0, n.y || 0, n.z || 0) : 0;
+      let note = "";
+      if (len > 0) {
+        const c = Math.abs(n[ax] || 0) / len;
+        if (c < 0.999) {
+          const deg = (Math.acos(Math.min(1, c)) * 180) / Math.PI;
+          note = c < 0.01 ? ` This face runs parallel to ${A}, so the datum is the clicked spot.`
+                          : ` This face is ${deg.toFixed(1)}° off square to ${A}, so the datum is the clicked spot on it.`;
         }
       }
-      if (!n) return msg("Couldn't read the geometry of the selection.", "err");
-      const ref = $("datumRef").value, c = { x: (u.min.x + u.max.x) / 2, y: (u.min.y + u.max.y) / 2, z: (u.min.z + u.max.z) / 2 };
-      if (ref === "min") c[state.axis] = u.min[state.axis];
-      if (ref === "max") c[state.axis] = u.max[state.axis];
-      const label = { center: "center", min: "low side", max: "high side" }[ref];
-      setDatum(c, `From ${n} selected object${n > 1 ? "s" : ""} (${label} in ${state.axis.toUpperCase()}).`);
-    } catch (e) { msg("Couldn't read the selection: " + (e && e.message ? e.message : e), "err"); }
+      return setDatum(p, `Face${on}${unitNote}.${note}`);
+    }
+    setDatum(p, `Picked point${unitNote}.`);
   }
 
   // ---------- measure ----------
@@ -619,8 +634,9 @@
     $("btnPtsRemove").onclick = removeFile;
     ["pfFormat", "pfUnits", "pfDX", "pfDY", "pfDZ"].forEach((id) => ($(id).onchange = () => { saveSettings(); if (file.text) applyFile(false); }));
 
-    $("btnPick").onclick = startPick;
-    $("btnFromSel").onclick = datumFromSelection;
+    $("btnPick").onclick = () => startPick("point");
+    $("btnFace").onclick = () => startPick("face");
+    $("btnVertex").onclick = () => startPick("vertex");
     $("btnHigh").onclick = () => datumFromExtreme("max");
     $("btnLow").onclick = () => datumFromExtreme("min");
     ["dX", "dY", "dZ"].forEach((id) => ($(id).onchange = () => datumFromInputs()));

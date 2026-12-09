@@ -45,8 +45,10 @@ Trimble Connect loads extensions from an **HTTPS URL**. The manifest has to be s
 1. **Point file**: click **Choose point file…** and pick your .txt or .csv. Before you measure, every point is labeled with its ID, so you can check the file landed in the right place. **Zoom to points** frames them.
 2. **Datum**: set it in any of these ways:
    - **From file: High / Low**: uses the point with the highest or lowest value in the chosen direction (X, Y or Z). The datum keeps following that extreme: switch direction, reload the file or change the file units or shift, and it moves to the new high or low point. Setting the datum any other way turns this off.
-   - **Pick point**: click a spot on the model.
-   - **From selection**: select model object(s), then choose Center, Low side or High side.
+   - **Select Face**: click a face of a model object. The viewer snaps to surfaces only, and the datum is the spot you clicked on that face. A face that is square to the chosen direction (for example the top of a slab when measuring Z) gives the same datum wherever you click it. If the face is sloped or runs parallel to the direction, the panel says so.
+   - **Select Vertex**: click near a corner of a model object. The viewer snaps to vertices only, so the datum is the exact corner point.
+   - **Pick point**: click anywhere on the model with the viewer's usual snapping.
+   While a pick is waiting, its button reads **Cancel**. The panel names the object that was picked.
    - **Type it**: enter coordinates in X / Y / Z. Only the box for the direction you're measuring matters, so typing an elevation in Z is enough.
    Once a datum is set, the points are measured straight away.
 3. **Distance**: choose the direction (X, Y or Z), the **Units** (m, mm, ft, in, ft-in) and the **Precision**. For decimal units, precision ranges from 0 to 4 decimal places. For ft-in it ranges from 1" to 1/32". The labels update as soon as you change any of these. Under **Display options**:
@@ -81,7 +83,7 @@ Trimble Connect loads extensions from an **HTTPS URL**. The manifest has to be s
 
 ## Updating the hosted extension
 
-GitHub Pages lets browsers keep a saved copy of files for about 10 minutes. `index.html` loads `app.js?v=7`. When you change `app.js`, raise that number so browsers pick up the new script along with the new page.
+GitHub Pages lets browsers keep a saved copy of files for about 10 minutes. `index.html` loads `app.js?v=8`. When you change `app.js`, raise that number so browsers pick up the new script along with the new page.
 
 ## Notes and limits
 

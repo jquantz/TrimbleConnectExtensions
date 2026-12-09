@@ -125,20 +125,17 @@
       <span class="hint" style="margin:0">point in the chosen direction</span>
     </div>
     <div class="row">
-      <button id="btnPick" class="primary" title="Click a point on the model to use as the datum">Pick point</button>
-      <button id="btnFromSel" title="Use the bounding box of the selected model object(s)">From selection</button>
-      <select id="datumRef" title="Which part of the selected object(s) defines the datum">
-        <option value="center">Center</option>
-        <option value="min">Low side</option>
-        <option value="max">High side</option>
-      </select>
+      <label>From model</label>
+      <button id="btnFace" title="Click a face of an object. The datum is the clicked spot on that face.">Select Face</button>
+      <button id="btnVertex" title="Click near a corner. The pick snaps to the object's vertex.">Select Vertex</button>
+      <button id="btnPick" title="Click anywhere on the model, with the viewer's usual snapping">Pick point</button>
     </div>
     <div class="xyz" id="datumXYZ">
       <b>X</b><input type="number" step="any" id="dX" />
       <b>Y</b><input type="number" step="any" id="dY" />
       <b>Z</b><input type="number" step="any" id="dZ" />
     </div>
-    <div id="datumSrc">No datum set. Use the file's High or Low point, pick a point, use a selected object, or type coordinates.</div>
+    <div id="datumSrc">No datum set. Use the file's High or Low point, select a face or vertex of the model, or type coordinates.</div>
   </section>
 
   <section>
@@ -233,6 +230,6 @@
     <p class="hint">Click a row to zoom to that point.</p>
   </section>
 
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>
