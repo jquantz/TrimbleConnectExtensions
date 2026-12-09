@@ -1,6 +1,6 @@
 # Datum Distance: a Trimble Connect 3D Viewer extension
 
-Pick a datum, choose a direction (X, Y or Z), and the extension colors objects by their distance from the datum along that direction. It also labels each object in the 3D view with its signed distance.
+Load a file of survey points, set a datum, and choose a direction (X, Y or Z). Every point is labeled in the 3D view with its distance from the datum in that direction. The label is colored by band, for example green within tolerance, red above it, blue below it.
 
 ## Files
 
@@ -13,7 +13,7 @@ Pick a datum, choose a direction (X, Y or Z), and the extension colors objects b
 
 ## 0. Try it in a browser first (no Trimble account needed)
 
-`demo.html` is a stand-in for the Trimble Connect 3D Viewer. It has a sample model of survey points on sloped ground, a slab, columns and beams. The real extension panel runs beside it, connected to a simulated Workspace API. The demo has to be served over http, because browsers block the panel from talking to the viewer when the files are opened straight from disk:
+`demo.html` is a stand-in for the Trimble Connect 3D Viewer. It has a sample model with a slab, columns and beams, and a **Load sample point file** button that loads a 99-point slab flatness survey. The real extension panel runs beside it, connected to a simulated Workspace API. The demo has to be served over http, because browsers block the panel from talking to the viewer when the files are opened straight from disk:
 
 ```
 cd datum-distance
@@ -40,39 +40,39 @@ Then edit `manifest.json` and replace `https://YOUR-HOST/datum-distance/` with y
 
 ## 3. Use it
 
-1. **Set the datum**, in one of three ways:
+1. **Point file**: click **Choose point file…** and pick your .txt or .csv. Before you measure, every point is labeled with its ID, so you can check the file landed in the right place. **Zoom to points** frames them.
+2. **Datum**: set it in any of these ways:
    - **Pick point**: click a spot on the model.
-   - **From selection**: select one or more objects, then choose Center, Low side or High side.
-   - **Type coordinates**: enter them directly in the X / Y / Z boxes. For example, set Z to a finished floor elevation.
-2. **Choose a direction**: X, Y or Z. Only that component of the distance is measured. Switching direction re-measures straight away.
-3. **Choose the objects**: either the current selection or all visible objects. Then pick which point of each object to measure: its center, low side or high side along the chosen axis.
-4. **Choose how to color**:
-   - *Above / below*: blue below the datum, white at the datum, red above it. The scale is symmetric. Leave Range blank to fit the data automatically.
-   - *Low to high*: a rainbow scale from the minimum to the maximum distance.
-   - *Tolerance bands*: green inside ±tolerance, red above, blue below. This is good for checking elevations or flatness.
-5. Press **Color & measure**. Labels go on the farthest objects first, up to the max you set, so the extremes are always labeled.
-6. Click a row in the results to select the object and zoom to it. Use **Download CSV** or **Copy** to export.
-7. **Clear** removes the colors and labels.
+   - **From selection**: select model object(s), then choose Center, Low side or High side.
+   - **From file point**: type a point ID from your file and press **Use point**.
+   - **Type it**: enter coordinates in X / Y / Z. Only the box for the direction you're measuring matters, so typing an elevation in Z is enough.
+   Once a datum is set, the points are measured straight away.
+3. **Distance**: choose the direction (X, Y or Z), the **Units** (m, mm, ft, in, ft-in) and the **Precision**. For decimal units, precision ranges from 0 to 4 decimal places. For ft-in it ranges from 1" to 1/32". The labels update as soon as you change any of these. Under **Label options** you can set the leader length, or show unsigned values.
+4. **Color**:
+   - *Tolerance bands* (the default): set **Below** and **Above** separately. They don't have to be symmetric, for example −10 mm to +20 mm. Points inside the limits are green, points above are red, and points below are blue. The limits are entered in the chosen units, or in inches for ft-in.
+   - *Above / below*: a blue-to-red scale centered on the datum. Leave Range blank to fit the data.
+   - *Low to high*: a rainbow scale from the lowest point to the highest.
+5. The results list shows count, min, max and mean, and how many points are out of tolerance. Click a row to zoom to that point. **Download CSV** or **Copy** exports the point, its coordinates, the distance and the color.
+6. **Clear colors** puts the point-ID labels back. **Remove** (under Point file) takes the points out of the view.
 
-## Point files
+## Point file formats
 
-Under **Objects**, choose **Points from file**, then **Choose point file…**. The points are drawn as markers in the 3D view and the camera zooms to them. After that, everything works the same as with model objects: set a datum, pick X, Y or Z, choose a color mode, and press **Color & measure**.
-
-- **Accepted layouts**: one point per line. Values can be separated by commas, spaces, tabs or semicolons. Blank lines, header rows and lines starting with `#` or `//` are skipped.
+- One point per line. Values can be separated by commas, spaces, tabs or semicolons. Blank lines, header rows and lines starting with `#` or `//` are skipped.
   - `X,Y,Z` (for example `5.513,-4.69523,244.718`)
   - `ID,X,Y,Z[,description]`
   - `N,E,Z` and `ID,N,E,Z[,description]` (PNEZD). Northing becomes Y and easting becomes X.
 - **Auto-detect** looks at the first data line. Four values with a leading integer or text are read as an ID followed by coordinates. A header row such as `Point,Northing,Easting,Elevation` switches the reading to N,E order. Headerless PNEZD files can't be told apart from ID,X,Y,Z files, so pick **ID, N, E, Z** for those.
-- **File units**: m, mm, ft, US survey ft or in. Changing the units, the column order or the shift re-reads the file straight away.
+- **File units**: m, mm, ft, US survey ft or in.
 - **Shift file coordinates**: adds ΔX/ΔY/ΔZ (in file units) to every point. Use it if the file uses a different origin from the model as shown in the viewer.
-- Points are named `Pt <ID>`, or `Pt <line number>` when there is no ID, with any description added. The CSV export lists the file name in the Model column.
-- **Remove** takes the points out of the view. Closing the extension removes them too.
+- Points without an ID are numbered by their order in the file (`Pt 1`, `Pt 2`, …).
+
+## Updating the hosted extension
+
+GitHub Pages lets browsers keep a saved copy of files for about 10 minutes. `index.html` loads `app.js?v=3`. When you change `app.js`, raise that number so browsers pick up the new script along with the new page.
 
 ## Notes and limits
 
-- Distances are signed: + means the object is in the positive axis direction from the datum. Turn on *Unsigned* under Label options if you only want magnitudes on the labels.
-- Measurements come from each object's **bounding box**. For points, columns, slabs and other regular objects this is exact. For sloped or curved objects, "Low side" and "High side" give the extreme of the box.
-- The coordinates are those of the Trimble Connect viewer, in meters internally. The viewer may show models in a local or shifted coordinate system, so typed datum values must be in the same system the viewer uses. Picking or "From selection" avoids this problem.
-- The Workspace API doesn't document the units of a picked point. The extension checks the picked point against the clicked object's geometry and converts from millimeters if it needs to. The datum line in the panel says when it did this.
-- **All visible objects** on a large model can mean tens of thousands of objects. The extension asks before measuring more than 20,000. In federated models, measuring container or assembly objects may also color their children.
-- Colors and labels exist only in your viewer session. They are cleared when you press Clear or close the extension. To keep a result, save a View in Trimble Connect while it's displayed.
+- Distances are signed: + means the point is in the positive axis direction from the datum (above it, for Z).
+- The coordinates are those of the Trimble Connect viewer, in meters internally. If your points appear away from the model, the file and the model use different origins: use **Shift file coordinates**.
+- The Workspace API doesn't document the units of a picked point. The extension checks the picked point against the clicked object's geometry and converts from millimeters if it needs to.
+- Labels and colors exist only in your viewer session. They are removed when you close the extension. To keep a result, save a View in Trimble Connect while it's displayed.

@@ -65,6 +65,8 @@
     .filebtn:hover { background: var(--blue-d); }
     .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
     #pfInfo.ok { color: var(--ok); } #pfInfo.err { color: var(--err); }
+    .tolgrid { display: grid; grid-template-columns: 12px 52px 64px 84px auto; gap: 6px; align-items: center; }
+    .tolgrid .sw { margin: 0; }
     details summary { cursor: pointer; color: var(--blue); font-size: 12px; margin-top: 4px; }
   </style>
 </head>
@@ -75,49 +77,8 @@
   </header>
 
   <section>
-    <h2>1 · Datum</h2>
-    <div class="row">
-      <button id="btnPick" class="primary" title="Click a point on the model to use as the datum">Pick point</button>
-      <button id="btnFromSel" title="Use the bounding box of the selected object(s)">From selection</button>
-      <select id="datumRef" title="Which part of the selected object(s) defines the datum">
-        <option value="center">Center</option>
-        <option value="min">Low side</option>
-        <option value="max">High side</option>
-      </select>
-    </div>
-    <div class="xyz" id="datumXYZ">
-      <b>X</b><input type="number" step="any" id="dX" />
-      <b>Y</b><input type="number" step="any" id="dY" />
-      <b>Z</b><input type="number" step="any" id="dZ" />
-    </div>
-    <div id="datumSrc">No datum set. Pick a point, use a selected object, or type coordinates.</div>
-  </section>
-
-  <section>
-    <h2>2 · Direction &amp; targets</h2>
-    <div class="row">
-      <label>Measure along</label>
-      <div class="seg" id="axisSeg">
-        <button data-axis="x">X</button><button data-axis="y">Y</button><button data-axis="z" class="on">Z</button>
-      </div>
-    </div>
-    <div class="row">
-      <label>Objects</label>
-      <select id="targets">
-        <option value="selected">Selected objects</option>
-        <option value="visible">All visible objects</option>
-        <option value="file">Points from file</option>
-      </select>
-      <span id="objRefWrap" style="display:contents">
-        <label>at</label>
-        <select id="objRef" title="Which point of each object is measured">
-          <option value="center">Center</option>
-          <option value="min">Low side</option>
-          <option value="max">High side</option>
-        </select>
-      </span>
-    </div>
-    <div id="fileBox" class="filebox hidden">
+    <h2>1 · Point file</h2>
+    <div class="filebox">
       <div class="row">
         <label class="filebtn">Choose point file…<input type="file" id="pointFile" accept=".txt,.csv,.xyz,.pts,.pnezd,text/plain,text/csv" /></label>
         <button id="btnPtsZoom" disabled>Zoom to points</button>
@@ -143,17 +104,51 @@
       </div>
       <details>
         <summary>Shift file coordinates</summary>
-        <p class="hint">Added to every point, in file units. Use this if the file is in a different origin than the model.</p>
+        <p class="hint">Added to every point, in file units. Use this if the file uses a different origin from the model.</p>
         <div class="row" style="margin-top:4px">
           <label>ΔX</label><input type="number" step="any" id="pfDX" value="0" style="width:72px" />
           <label>ΔY</label><input type="number" step="any" id="pfDY" value="0" style="width:72px" />
           <label>ΔZ</label><input type="number" step="any" id="pfDZ" value="0" style="width:72px" />
         </div>
       </details>
-      <div id="pfInfo" class="hint">Accepts .txt or .csv: one point per line, values separated by commas, spaces, tabs or semicolons. Header and # comment lines are skipped.</div>
+      <div id="pfInfo" class="hint">A .txt or .csv with one point per line: X,Y,Z, or with a point ID first. Values can be separated by commas, spaces, tabs or semicolons.</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2 · Datum</h2>
+    <div class="row">
+      <button id="btnPick" class="primary" title="Click a point on the model to use as the datum">Pick point</button>
+      <button id="btnFromSel" title="Use the bounding box of the selected model object(s)">From selection</button>
+      <select id="datumRef" title="Which part of the selected object(s) defines the datum">
+        <option value="center">Center</option>
+        <option value="min">Low side</option>
+        <option value="max">High side</option>
+      </select>
     </div>
     <div class="row">
-      <label>Units</label>
+      <label for="datumPt">From file point</label>
+      <input type="text" id="datumPt" placeholder="ID" style="width:80px" />
+      <button id="btnUsePt">Use point</button>
+    </div>
+    <div class="xyz" id="datumXYZ">
+      <b>X</b><input type="number" step="any" id="dX" />
+      <b>Y</b><input type="number" step="any" id="dY" />
+      <b>Z</b><input type="number" step="any" id="dZ" />
+    </div>
+    <div id="datumSrc">No datum set. Pick a point, use a selected object or a file point, or type coordinates.</div>
+  </section>
+
+  <section>
+    <h2>3 · Distance</h2>
+    <div class="row">
+      <label>Direction</label>
+      <div class="seg" id="axisSeg">
+        <button data-axis="x">X</button><button data-axis="y">Y</button><button data-axis="z" class="on">Z</button>
+      </div>
+    </div>
+    <div class="row">
+      <label for="units">Units</label>
       <select id="units">
         <option value="m">m</option>
         <option value="mm">mm</option>
@@ -161,47 +156,46 @@
         <option value="in">in</option>
         <option value="ftin">ft-in</option>
       </select>
-      <label>Decimals</label>
-      <input type="number" id="decimals" min="0" max="6" step="1" value="3" style="width:52px" />
-    </div>
-  </section>
-
-  <section>
-    <h2>3 · Color &amp; labels</h2>
-    <div class="row">
-      <label>Color by</label>
-      <select id="colorMode">
-        <option value="diverging">Above / below (blue–red)</option>
-        <option value="sequential">Low to high (rainbow)</option>
-        <option value="tolerance">Tolerance bands</option>
-      </select>
-    </div>
-    <div class="row" id="rowRange">
-      <label>Range ±</label>
-      <input type="number" id="range" step="any" placeholder="auto" />
-      <span class="hint" style="margin:0">blank = auto</span>
-    </div>
-    <div class="row hidden" id="rowTol">
-      <label>Tolerance ±</label>
-      <input type="number" id="tol" step="any" value="0.01" />
-      <span class="unitLbl hint" style="margin:0"></span>
-    </div>
-    <div class="row">
-      <label><input type="checkbox" id="labels" checked /> Show distance labels</label>
-      <label>max</label>
-      <input type="number" id="maxLabels" value="150" min="1" step="1" style="width:64px" />
+      <label for="precision">Precision</label>
+      <select id="precision"></select>
     </div>
     <details>
       <summary>Label options</summary>
       <div class="row" style="margin-top:6px">
-        <label>Leader length</label>
-        <input type="number" id="leader" value="0.5" step="any" style="width:64px" /><span class="hint" style="margin:0">m</span>
+        <label for="leader">Leader length</label>
+        <input type="number" id="leader" value="0.3" min="0" step="any" style="width:64px" /><span class="hint" style="margin:0">m</span>
         <label><input type="checkbox" id="showAbs" /> Unsigned</label>
       </div>
     </details>
+  </section>
+
+  <section>
+    <h2>4 · Color</h2>
+    <div class="row">
+      <label for="colorMode">Color by</label>
+      <select id="colorMode">
+        <option value="tolerance">Tolerance bands</option>
+        <option value="diverging">Above / below (blue–red)</option>
+        <option value="sequential">Low to high (rainbow)</option>
+      </select>
+    </div>
+    <div class="row" id="rowRange">
+      <label for="range">Range ±</label>
+      <input type="number" id="range" step="any" placeholder="auto" />
+      <span class="tolUnit hint" style="margin:0"></span>
+      <span class="hint" style="margin:0">blank = auto</span>
+    </div>
+    <div id="rowTol">
+      <div class="tolgrid">
+        <span class="sw" style="background:#c81e28"></span><span>Above</span><span class="hint">more than</span><input type="number" id="tolHi" step="any" /><span class="tolUnit hint"></span>
+        <span class="sw" style="background:#1ea046"></span><span>Within</span><span class="hint" id="tolWithin" style="grid-column: span 3"></span>
+        <span class="sw" style="background:#2166ac"></span><span>Below</span><span class="hint">less than</span><input type="number" id="tolLo" step="any" /><span class="tolUnit hint"></span>
+      </div>
+      <p class="hint">Limits are measured from the datum. For example, −10 to +20 mm is green from 10 mm below the datum to 20 mm above it.</p>
+    </div>
     <div class="row" style="margin-top:8px">
       <button id="btnRun" class="primary">Color &amp; measure</button>
-      <button id="btnClear">Clear</button>
+      <button id="btnClear">Clear colors</button>
     </div>
   </section>
 
@@ -217,13 +211,13 @@
     </div>
     <div class="tablewrap">
       <table>
-        <thead><tr><th data-sort="name">Object</th><th data-sort="d" class="num">Distance</th></tr></thead>
+        <thead><tr><th data-sort="name">Point</th><th data-sort="d" class="num">Distance</th></tr></thead>
         <tbody id="tbody"></tbody>
       </table>
     </div>
-    <p class="hint">Click a row to select and zoom to the object.</p>
+    <p class="hint">Click a row to zoom to that point.</p>
   </section>
 
-  <script src="app.js?v=2"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>
