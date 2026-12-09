@@ -1,6 +1,6 @@
-/* Datum Distance — Trimble Connect 3D Viewer extension
+/* MT_Surveyor — Trimble Connect 3D Viewer extension
  * Loads a file of points, measures each point's distance from a datum along X, Y or Z,
- * and labels every point in the 3D view with that distance, colored by band.
+ * and draws every point in the 3D view as a small marker with a distance label, colored by band.
  * Geometry is kept internally in METERS (Workspace API positions are meters);
  * markups are sent in MILLIMETERS, as the Markup API requires.
  */
@@ -18,6 +18,8 @@
     picking: false,
     results: [],          // [{id,name,p,d,color}]
     labelIds: [],         // text markups on the points
+    pointIds: [],         // freeline "sphere" markups at the points
+    ptSize: 0.04,         // marker diameter, meters
     datumIds: [],         // datum marker markups
     sort: { key: "d", dir: -1 },
     tol: { lo: -0.01, hi: 0.01 }, // meters
@@ -36,12 +38,14 @@
       if (s.axis) state.axis = s.axis;
       if (s.tol && isFinite(s.tol.lo) && isFinite(s.tol.hi)) state.tol = s.tol;
       if (s.range === null || isFinite(s.range)) state.range = s.range ?? null;
+      if (isFinite(s.ptSize) && s.ptSize > 0) state.ptSize = s.ptSize;
+      if (s.showLabels !== undefined) $("showLabels").checked = s.showLabels;
       return s;
     } catch (e) { return {}; }
   }
   function saveSettings() {
     try {
-      const s = { axis: state.axis, tol: state.tol, range: state.range, showAbs: $("showAbs").checked, precision: $("precision").value };
+      const s = { axis: state.axis, tol: state.tol, range: state.range, ptSize: state.ptSize, showAbs: $("showAbs").checked, showLabels: $("showLabels").checked, precision: $("precision").value };
       SELECTS.forEach((k) => (s[k] = $(k).value));
       localStorage.setItem(KEY, JSON.stringify(s));
     } catch (e) { /* storage unavailable */ }
@@ -59,10 +63,32 @@
   const prec = () => parseInt($("precision").value, 10) || 0;
   const toUnit = (m) => m / M_PER[unit()];
   const fromUnit = (v) => v * M_PER[unit()];
-  // datum coordinates are typed in ft when showing ft-in; tolerances and ranges in inches
+  // datum coordinates are typed in decimal ft when showing ft-in (they are large numbers)
   const coordUnitLabel = () => (isFtIn() ? "ft" : unit());
-  const smallUnit = () => (isFtIn() ? "in" : unit());
-  const smallPer = () => (isFtIn() ? 0.0254 : M_PER[unit()]);
+
+  // Lengths typed by the user (tolerances, range, marker size) use the same units as the distances.
+  // For ft-in they accept 1/4", -3/8", 1 1/2", 0'-1/2", 1'-2 1/2" or a bare number of inches.
+  function parseFtIn(str) {
+    let s = String(str).trim().replace(/[−–—]/g, "-").replace(/[”″]/g, '"').replace(/[’′]/g, "'");
+    if (!s) return NaN;
+    let sign = 1;
+    if (s[0] === "-") { sign = -1; s = s.slice(1).trim(); } else if (s[0] === "+") s = s.slice(1).trim();
+    const m = s.match(/^(?:(\d+(?:\.\d+)?)\s*')?\s*-?\s*(\d+(?:\.\d+)?(?![\d/]))?\s*(?:(\d+)\s*\/\s*(\d+))?\s*"?$/);
+    if (!m || (!m[1] && !m[2] && !m[3]) || (m[4] !== undefined && +m[4] === 0)) return NaN;
+    return sign * ((m[1] ? +m[1] : 0) * 12 + (m[2] ? +m[2] : 0) + (m[3] ? +m[3] / +m[4] : 0)) * 0.0254;
+  }
+  function parseLen(str) {
+    if (isFtIn()) return parseFtIn(str);
+    const v = parseFloat(String(str).replace(/[−–—]/g, "-"));
+    return isFinite(v) ? v * M_PER[unit()] : NaN;
+  }
+  // shows a typed length back without losing what was typed (finer than the label precision)
+  function lenStr(m, signed) {
+    if (isFtIn()) return ftinStr(m, 64, signed);
+    const v = +toUnit(m).toFixed(6);
+    return (signed && v > 0 ? "+" : "") + String(v).replace("-", "−");
+  }
+  const lenUnitLabel = () => (isFtIn() ? "" : unit());
 
   function fillPrecision(want) {
     const opts = isFtIn() ? PRECISION.ftin : PRECISION.decimal;
@@ -73,22 +99,23 @@
   // size of one step at the chosen precision, in meters
   const stepM = () => (isFtIn() ? 0.0254 / prec() : M_PER[unit()] * Math.pow(10, -prec()));
 
+  function ftinStr(m, denom, signed) {
+    const totalIn = Math.round((Math.abs(m) / 0.0254) * denom) / denom;
+    const sign = totalIn === 0 ? (signed ? "±" : "") : m > 0 ? (signed ? "+" : "") : "−";
+    const ft = Math.floor(totalIn / 12 + 1e-9);
+    const inch = totalIn - ft * 12;
+    const whole = Math.floor(inch + 1e-9);
+    let n = Math.round((inch - whole) * denom), d = denom, frac = "";
+    if (n) { while (n % 2 === 0) { n /= 2; d /= 2; } frac = `${whole ? " " : ""}${n}/${d}`; }
+    const inS = `${whole || !frac ? whole : ""}${frac}"`;
+    return ft ? `${sign}${ft}'-${inS}` : `${sign}${inS}`;
+  }
+
   function fmt(m, signed) {
     if (Math.abs(m) < stepM() / 2) m = 0; // no "−0.000"
+    if (isFtIn()) return ftinStr(m, prec(), signed);
     const sign = signed ? (m > 0 ? "+" : m < 0 ? "−" : "±") : (m < 0 ? "−" : "");
-    const a = Math.abs(m);
-    if (isFtIn()) {
-      const denom = prec();
-      const totalIn = Math.round((a / 0.0254) * denom) / denom;
-      const ft = Math.floor(totalIn / 12 + 1e-9);
-      const inch = totalIn - ft * 12;
-      const whole = Math.floor(inch + 1e-9);
-      let n = Math.round((inch - whole) * denom), d = denom, frac = "";
-      if (n) { while (n % 2 === 0) { n /= 2; d /= 2; } frac = `${whole ? " " : ""}${n}/${d}`; }
-      const inStr = `${whole || !frac ? whole : ""}${frac}"`;
-      return ft ? `${sign}${ft}'-${inStr}` : `${sign}${inStr}`;
-    }
-    return `${sign}${toUnit(a).toFixed(prec())} ${unit()}`;
+    return `${sign}${toUnit(Math.abs(m)).toFixed(prec())} ${unit()}`;
   }
 
   // ---------- messages ----------
@@ -135,23 +162,29 @@
     };
   }
 
-  // ---------- tolerance & range inputs (shown in the small unit, stored in meters) ----------
-  const round6 = (v) => +v.toFixed(6);
+  // ---------- tolerance, range & marker size inputs (same units as distances, stored in meters) ----------
   function renderLimits() {
-    $("tolLo").value = round6(state.tol.lo / smallPer());
-    $("tolHi").value = round6(state.tol.hi / smallPer());
-    $("range").value = state.range ? round6(state.range / smallPer()) : "";
-    document.querySelectorAll(".tolUnit").forEach((e) => (e.textContent = smallUnit()));
-    $("tolWithin").textContent = `${fmt(state.tol.lo, true)} to ${fmt(state.tol.hi, true)}`;
+    $("tolLo").value = lenStr(state.tol.lo, true);
+    $("tolHi").value = lenStr(state.tol.hi, true);
+    $("range").value = state.range ? lenStr(state.range) : "";
+    $("ptSize").value = lenStr(state.ptSize);
+    document.querySelectorAll(".tolUnit").forEach((e) => (e.textContent = lenUnitLabel()));
+    $("tolWithin").textContent = `${lenStr(state.tol.lo, true)} to ${lenStr(state.tol.hi, true)} ${lenUnitLabel()}`.trim();
+    const ph = isFtIn() ? 'e.g. -1/4"' : "e.g. -10";
+    $("tolLo").placeholder = ph; $("tolHi").placeholder = ph.replace("-", "");
   }
   function readLimits() {
-    const lo = parseFloat($("tolLo").value), hi = parseFloat($("tolHi").value);
-    if (isFinite(lo) && isFinite(hi)) {
-      state.tol = { lo: Math.min(lo, hi) * smallPer(), hi: Math.max(lo, hi) * smallPer() };
-    }
-    const r = parseFloat($("range").value);
-    state.range = isFinite(r) && r > 0 ? r * smallPer() : null;
+    const lo = parseLen($("tolLo").value), hi = parseLen($("tolHi").value);
+    let bad = false;
+    if (isFinite(lo) && isFinite(hi)) state.tol = { lo: Math.min(lo, hi), hi: Math.max(lo, hi) };
+    else bad = true;
+    const rs = $("range").value.trim(), r = parseLen(rs);
+    state.range = rs && isFinite(r) && r > 0 ? r : null;
+    const ps = parseLen($("ptSize").value);
+    if (isFinite(ps) && ps > 0) state.ptSize = ps;
     renderLimits();
+    if (bad) msg(isFtIn() ? `Couldn't read a tolerance. Use forms like -1/4", 1/2" or 0'-1 1/8".` : "Couldn't read a tolerance; type a number.", "err");
+    return !bad;
   }
 
   // ---------- point file ----------
@@ -273,22 +306,45 @@
   const leaderM = () => Math.max(0, parseFloat($("leader").value) || 0);
 
   async function removeLabels() {
-    if (state.labelIds.length && state.api) { try { await state.api.markup.removeMarkups(state.labelIds); } catch (e) {} }
-    state.labelIds = [];
+    const ids = state.labelIds.concat(state.pointIds);
+    if (ids.length && state.api) { try { await state.api.markup.removeMarkups(ids); } catch (e) {} }
+    state.labelIds = []; state.pointIds = [];
   }
 
-  // One text markup per point: the only thing drawn at each point is its label.
+  // A small wireframe sphere: three circles at right angles plus three axis lines,
+  // so it reads as a dot from any viewing direction. Sized in model units.
+  function sphereLines(c, r, color) {
+    const N = 10, out = [], P = (x, y, z) => mmPick({ x: c.x + x, y: c.y + y, z: c.z + z });
+    for (let k = 0; k < N; k++) {
+      const a0 = (2 * Math.PI * k) / N, a1 = (2 * Math.PI * (k + 1)) / N;
+      const c0 = Math.cos(a0) * r, s0 = Math.sin(a0) * r, c1 = Math.cos(a1) * r, s1 = Math.sin(a1) * r;
+      out.push({ color, start: P(c0, s0, 0), end: P(c1, s1, 0) });
+      out.push({ color, start: P(c0, 0, s0), end: P(c1, 0, s1) });
+      out.push({ color, start: P(0, c0, s0), end: P(0, c1, s1) });
+    }
+    out.push({ color, start: P(-r, 0, 0), end: P(r, 0, 0) }, { color, start: P(0, -r, 0), end: P(0, r, 0) }, { color, start: P(0, 0, -r), end: P(0, 0, r) });
+    return out;
+  }
+
+  // Each point gets a marker and (optionally) a text label, both in the point's color.
   async function drawLabels(items) {
     if (!state.api) return;
     await removeLabels();
-    const L = Math.max(leaderM(), 0.001); // a tiny leader keeps the label anchored on the point
-    const markups = items.map((it) => ({
+    const r = state.ptSize / 2;
+    const points = items.map((it) => { const color = { ...it.color, a: 255 }; return { color, lines: sphereLines(it.p, r, color) }; });
+    for (const part of chunks(points, 25)) {
+      const res = await state.api.markup.addFreelineMarkups(part);
+      (res || []).forEach((m) => m.id !== undefined && state.pointIds.push(m.id));
+    }
+    if (!$("showLabels").checked) return;
+    const L = Math.max(leaderM(), 0.001);
+    const labels = items.map((it) => ({
       color: { ...it.color, a: 255 },
-      start: mmPick(it.p),
-      end: mmPick({ x: it.p.x, y: it.p.y, z: it.p.z + L }),
+      start: mmPick({ x: it.p.x, y: it.p.y, z: it.p.z + r }), // leader starts at the top of the marker
+      end: mmPick({ x: it.p.x, y: it.p.y, z: it.p.z + r + L }),
       text: it.text,
     }));
-    for (const part of chunks(markups, 100)) {
+    for (const part of chunks(labels, 100)) {
       const res = await state.api.markup.addTextMarkup(part);
       (res || []).forEach((m) => m.id !== undefined && state.labelIds.push(m.id));
     }
@@ -351,7 +407,7 @@
     state.picking = true;
     $("btnPick").textContent = "Cancel pick"; $("btnPick").classList.add("active");
     msg("Click a point on the model to set the datum.");
-    try { await state.api.viewer.activateTool("picking", { instruction: { title: "Datum Distance", text: "Click a point to set the datum", timeout: 5000 } }); } catch (e) {}
+    try { await state.api.viewer.activateTool("picking", { instruction: { title: "MT_Surveyor", text: "Click a point to set the datum", timeout: 5000 } }); } catch (e) {}
   }
   async function stopPick() {
     state.picking = false;
@@ -526,7 +582,10 @@
     };
     $("precision").onchange = () => { renderDatum(); renderLimits(); describeFile(); saveSettings(); rerunIfShown(); };
     $("showAbs").onchange = () => { saveSettings(); rerunIfShown(); };
-    $("leader").onchange = () => { saveSettings(); if (state.results.length) run(); else if (file.raw.length) drawIdLabels(); };
+    const redraw = () => { saveSettings(); if (state.results.length) run(); else if (file.raw.length) drawIdLabels(); };
+    $("leader").onchange = redraw;
+    $("showLabels").onchange = redraw;
+    $("ptSize").onchange = () => { readLimits(); redraw(); };
 
     $("colorMode").onchange = () => {
       const tol = $("colorMode").value === "tolerance";
@@ -535,7 +594,7 @@
       saveSettings(); rerunIfShown();
     };
     $("colorMode").onchange();
-    ["tolLo", "tolHi", "range"].forEach((id) => ($(id).onchange = () => { readLimits(); saveSettings(); rerunIfShown(); }));
+    ["tolLo", "tolHi", "range"].forEach((id) => ($(id).onchange = () => { if (!readLimits()) return; saveSettings(); rerunIfShown(); }));
 
     $("btnRun").onclick = run;
     $("btnClear").onclick = clearColors;
@@ -552,7 +611,7 @@
       try {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([csv()], { type: "text/csv" }));
-        a.download = `${(file.name || "points").replace(/\.[^.]+$/, "")}-distance-${state.axis}.csv`;
+        a.download = `MT_Surveyor-${(file.name || "points").replace(/\.[^.]+$/, "")}-${state.axis}.csv`;
         document.body.appendChild(a); a.click(); a.remove();
         setTimeout(() => URL.revokeObjectURL(a.href), 2000);
       } catch (e) { msg("Download blocked here; use Copy instead.", "err"); }

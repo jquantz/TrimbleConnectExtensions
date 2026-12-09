@@ -1,6 +1,6 @@
-# Datum Distance: a Trimble Connect 3D Viewer extension
+# MT_Surveyor: a Trimble Connect 3D Viewer extension
 
-Load a file of survey points, set a datum, and choose a direction (X, Y or Z). Every point is labeled in the 3D view with its distance from the datum in that direction. The label is colored by band, for example green within tolerance, red above it, blue below it.
+Load a file of survey points, set a datum, and choose a direction (X, Y or Z). Every point is drawn in the 3D view as a small marker with a label showing its distance from the datum in that direction. Marker and label are colored by band, for example green within tolerance, red above it, blue below it.
 
 ## Files
 
@@ -29,14 +29,16 @@ Trimble Connect loads extensions from an **HTTPS URL**. The manifest has to be s
 - **GitHub Pages** (free): push this folder to a repo, then turn on Settings → Pages. Your URL will look like `https://<user>.github.io/<repo>/`. Pages already sends `Access-Control-Allow-Origin: *`.
 - Netlify, Azure Static Web Apps, S3 + CloudFront, or your company web server all work too. If you use one of these, make sure `manifest.json` is served with `Access-Control-Allow-Origin: *`.
 
-Then edit `manifest.json` and replace `https://YOUR-HOST/datum-distance/` with your real URL in `url`, `icon` and `infoUrl`.
+`manifest.json` is set up for `https://jquantz.github.io/TrimbleConnectExtensions/datum-distance/`. If you host it somewhere else, change `url`, `icon` and `infoUrl`.
+
+**Renaming or changing the icon:** Trimble Connect reads the title and icon from the manifest when the extension is added. After changing either one, remove the extension under Settings → Extensions and add it again with the same manifest URL.
 
 ## 2. Install it in Trimble Connect
 
 1. Open your project in Trimble Connect for Browser.
 2. Go to **Settings → Extensions → Add custom extension**. You need to be a project admin.
 3. Paste the URL of your `manifest.json` and save. Make sure the extension is switched on.
-4. Open a model in the 3D Viewer. **Datum Distance** appears in the extensions panel.
+4. Open a model in the 3D Viewer. **MT_Surveyor** appears in the extensions panel.
 
 ## 3. Use it
 
@@ -47,9 +49,13 @@ Then edit `manifest.json` and replace `https://YOUR-HOST/datum-distance/` with y
    - **From file point**: type a point ID from your file and press **Use point**.
    - **Type it**: enter coordinates in X / Y / Z. Only the box for the direction you're measuring matters, so typing an elevation in Z is enough.
    Once a datum is set, the points are measured straight away.
-3. **Distance**: choose the direction (X, Y or Z), the **Units** (m, mm, ft, in, ft-in) and the **Precision**. For decimal units, precision ranges from 0 to 4 decimal places. For ft-in it ranges from 1" to 1/32". The labels update as soon as you change any of these. Under **Label options** you can set the leader length, or show unsigned values.
+3. **Distance**: choose the direction (X, Y or Z), the **Units** (m, mm, ft, in, ft-in) and the **Precision**. For decimal units, precision ranges from 0 to 4 decimal places. For ft-in it ranges from 1" to 1/32". The labels update as soon as you change any of these. Under **Display options**:
+   - **Point diameter**: the size of each point marker, in the distance units (default 40 mm). Markers are drawn at real size, so they stay small next to the model and grow as you zoom in.
+   - **Show labels**: turn this off to see only the colored points.
+   - **Unsigned**: shows distances without + or −.
+   - **Leader length**: how far each label sits above its point.
 4. **Color**:
-   - *Tolerance bands* (the default): set **Below** and **Above** separately. They don't have to be symmetric, for example −10 mm to +20 mm. Points inside the limits are green, points above are red, and points below are blue. The limits are entered in the chosen units, or in inches for ft-in.
+   - *Tolerance bands* (the default): set **Below** and **Above** separately. They don't have to be symmetric, for example −10 mm to +20 mm. Points inside the limits are green, points above are red, and points below are blue. The limits are typed in the same units as the distances. For ft-in they accept `-1/4"`, `3/8"`, `1 1/2"`, `0'-1 1/8"` or a bare number of inches.
    - *Above / below*: a blue-to-red scale centered on the datum. Leave Range blank to fit the data.
    - *Low to high*: a rainbow scale from the lowest point to the highest.
 5. The results list shows count, min, max and mean, and how many points are out of tolerance. Click a row to zoom to that point. **Download CSV** or **Copy** exports the point, its coordinates, the distance and the color.
@@ -68,7 +74,7 @@ Then edit `manifest.json` and replace `https://YOUR-HOST/datum-distance/` with y
 
 ## Updating the hosted extension
 
-GitHub Pages lets browsers keep a saved copy of files for about 10 minutes. `index.html` loads `app.js?v=3`. When you change `app.js`, raise that number so browsers pick up the new script along with the new page.
+GitHub Pages lets browsers keep a saved copy of files for about 10 minutes. `index.html` loads `app.js?v=4`. When you change `app.js`, raise that number so browsers pick up the new script along with the new page.
 
 ## Notes and limits
 

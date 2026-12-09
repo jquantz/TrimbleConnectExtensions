@@ -1,9 +1,9 @@
 {
   "url": "https://jquantz.github.io/TrimbleConnectExtensions/datum-distance/index.html",
-  "title": "Datum Distance",
+  "title": "MT_Surveyor",
   "icon": "https://jquantz.github.io/TrimbleConnectExtensions/datum-distance/icon.svg",
   "infoUrl": "https://jquantz.github.io/TrimbleConnectExtensions/datum-distance/README.md",
-  "description": "Pick a datum, choose X, Y or Z, and color objects by their distance from the datum with labels in the 3D view.",
+  "description": "Load a point file, set a datum, and see every point's distance from it in X, Y or Z, colored by tolerance band.",
   "enabled": true,
   "extensionType": ["3dviewer"]
 }
