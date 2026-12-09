@@ -23,6 +23,7 @@
     ptSize: 0.0127,       // marker diameter, meters (1/2")
     leader: 0.3048,       // label leader length, meters (1')
     datumIds: [],         // datum marker markups
+    extreme: null,        // "max" | "min" when the datum follows the file's high/low point
     sort: { key: "d", dir: -1 },
     tol: { lo: -0.01, hi: 0.01 }, // meters
     range: null,          // meters, or null for auto
@@ -263,6 +264,7 @@
     }
     describeFile();
     if (rezoom) await zoomToPoints();
+    resolveExtreme();
     if (state.datum) await run();
     else { await drawIdLabels(); state.results = []; renderResults(); }
   }
@@ -407,6 +409,8 @@
   // ---------- datum ----------
   function setDatum(p, source, silent) {
     state.datum = { x: p.x, y: p.y, z: p.z };
+    state.extreme = null; // any other way of setting the datum stops following the file's high/low point
+    markExtreme();
     renderDatum();
     $("datumSrc").textContent = source;
     if (silent) return;
@@ -432,13 +436,28 @@
     return true;
   }
 
-  function datumFromPoint() {
-    const want = $("datumPt").value.trim();
+  // ---- datum at the file's highest or lowest point in the chosen direction ----
+  // While active, it follows changes of direction, file, file units and shift.
+  function markExtreme() {
+    $("btnHigh").classList.toggle("active", state.extreme === "max");
+    $("btnLow").classList.toggle("active", state.extreme === "min");
+  }
+
+  // sets the datum without measuring; returns false if not following an extreme
+  function resolveExtreme() {
+    if (!state.extreme || !file.raw.length) return false;
+    const a = state.axis, pts = filePoints(), which = state.extreme;
+    const best = pts.reduce((b, fp) => ((which === "max" ? fp.p[a] > b.p[a] : fp.p[a] < b.p[a]) ? fp : b), pts[0]);
+    setDatum(best.p, `${which === "max" ? "Highest" : "Lowest"} ${a.toUpperCase()} in the file: Pt ${best.id}.`, true);
+    state.extreme = which; markExtreme();
+    return true;
+  }
+
+  function datumFromExtreme(which) {
     if (!file.raw.length) return msg("Load a point file first.", "err");
-    if (!want) return msg("Type the ID of a point in the file.", "err");
-    const fp = filePoints().find((f) => f.id.toLowerCase() === want.toLowerCase());
-    if (!fp) return msg(`There is no point "${want}" in ${file.name}.`, "err");
-    setDatum(fp.p, `File point ${fp.id}.`);
+    state.extreme = which;
+    resolveExtreme();
+    run();
   }
 
   async function startPick() {
@@ -601,8 +620,8 @@
 
     $("btnPick").onclick = startPick;
     $("btnFromSel").onclick = datumFromSelection;
-    $("btnUsePt").onclick = datumFromPoint;
-    $("datumPt").onkeydown = (e) => { if (e.key === "Enter") datumFromPoint(); };
+    $("btnHigh").onclick = () => datumFromExtreme("max");
+    $("btnLow").onclick = () => datumFromExtreme("min");
     ["dX", "dY", "dZ"].forEach((id) => ($(id).onchange = () => datumFromInputs()));
 
     document.querySelectorAll("#axisSeg button").forEach((b) => {
@@ -610,6 +629,7 @@
       b.onclick = () => {
         state.axis = b.dataset.axis;
         document.querySelectorAll("#axisSeg button").forEach((x) => x.classList.toggle("on", x === b));
+        resolveExtreme(); // a high/low datum moves to the extreme in the new direction
         renderDatum(); saveSettings();
         if (state.datum && file.raw.length) run(); else drawDatumMarker().catch(() => {});
       };

@@ -119,6 +119,12 @@
   <section>
     <h2>2 · Datum</h2>
     <div class="row">
+      <label>From file</label>
+      <button id="btnHigh" title="Use the point with the highest value in the chosen direction">High</button>
+      <button id="btnLow" title="Use the point with the lowest value in the chosen direction">Low</button>
+      <span class="hint" style="margin:0">point in the chosen direction</span>
+    </div>
+    <div class="row">
       <button id="btnPick" class="primary" title="Click a point on the model to use as the datum">Pick point</button>
       <button id="btnFromSel" title="Use the bounding box of the selected model object(s)">From selection</button>
       <select id="datumRef" title="Which part of the selected object(s) defines the datum">
@@ -127,17 +133,12 @@
         <option value="max">High side</option>
       </select>
     </div>
-    <div class="row">
-      <label for="datumPt">From file point</label>
-      <input type="text" id="datumPt" placeholder="ID" style="width:80px" />
-      <button id="btnUsePt">Use point</button>
-    </div>
     <div class="xyz" id="datumXYZ">
       <b>X</b><input type="number" step="any" id="dX" />
       <b>Y</b><input type="number" step="any" id="dY" />
       <b>Z</b><input type="number" step="any" id="dZ" />
     </div>
-    <div id="datumSrc">No datum set. Pick a point, use a selected object or a file point, or type coordinates.</div>
+    <div id="datumSrc">No datum set. Use the file's High or Low point, pick a point, use a selected object, or type coordinates.</div>
   </section>
 
   <section>
@@ -231,6 +232,6 @@
     <p class="hint">Click a row to zoom to that point.</p>
   </section>
 
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
