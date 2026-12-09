@@ -56,7 +56,13 @@ Trimble Connect loads extensions from an **HTTPS URL**. The manifest has to be s
    - **Unsigned**: shows distances without + or −, for example `1/4"` instead of `−1/4"`. Colors still follow the signed value, so a point below the datum stays blue.
    - **Leader length**: how far each label sits above its point, in the distance units (default 1'-0").
 4. **Color**:
-   - *Tolerance bands* (the default): set **Below** and **Above** separately. They don't have to be symmetric, for example −10 mm to +20 mm. Points inside the limits are green, points above are red, and points below are blue. The limits are typed in the same units as the distances. For ft-in they accept `-1/4"`, `3/8"`, `1 1/2"`, `0'-1 1/8"` or a bare number of inches.
+   - *Tolerance bands* (the default): four bands by distance from the datum, in either direction:
+     - **Green**: within ±1/16"
+     - **Yellow**: within ±1/8"
+     - **Orange**: within ±1/4"
+     - **Red**: anything further
+
+     Each limit can be changed, and the limits are typed in the same units as the distances. For ft-in, type `1/16"`, `3/32"`, `0'-1 1/4"` or a bare number of inches. Limits are kept in increasing order. Because the bands ignore direction, they work the same whether the datum is the file's high point, its low point or anything in between. The legend and status line show how many points fall in each band.
    - *Above / below*: a blue-to-red scale centered on the datum. Leave Range blank to fit the data.
    - *Low to high*: a rainbow scale from the lowest point to the highest.
 5. The results list shows count, min, max and mean, and how many points are out of tolerance. Click a row to zoom to that point. **Download CSV** or **Copy** exports the point, its coordinates, the distance and the color.
@@ -75,7 +81,7 @@ Trimble Connect loads extensions from an **HTTPS URL**. The manifest has to be s
 
 ## Updating the hosted extension
 
-GitHub Pages lets browsers keep a saved copy of files for about 10 minutes. `index.html` loads `app.js?v=6`. When you change `app.js`, raise that number so browsers pick up the new script along with the new page.
+GitHub Pages lets browsers keep a saved copy of files for about 10 minutes. `index.html` loads `app.js?v=7`. When you change `app.js`, raise that number so browsers pick up the new script along with the new page.
 
 ## Notes and limits
 

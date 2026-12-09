@@ -25,7 +25,7 @@
     datumIds: [],         // datum marker markups
     extreme: null,        // "max" | "min" when the datum follows the file's high/low point
     sort: { key: "d", dir: -1 },
-    tol: { lo: -0.01, hi: 0.01 }, // meters
+    bands: [0.0015875, 0.003175, 0.00635], // tolerance band limits, meters (1/16", 1/8", 1/4")
     range: null,          // meters, or null for auto
   };
   const file = { name: "", text: "", raw: [], skipped: 0, format: "" };
@@ -39,7 +39,7 @@
       SELECTS.forEach((k) => { if (s[k] !== undefined) $(k).value = s[k]; });
       if (s.showAbs !== undefined) $("showAbs").checked = s.showAbs;
       if (s.axis) state.axis = s.axis;
-      if (s.tol && isFinite(s.tol.lo) && isFinite(s.tol.hi)) state.tol = s.tol;
+      if (Array.isArray(s.bands) && s.bands.length === 3 && s.bands.every((v) => isFinite(v) && v > 0)) state.bands = s.bands;
       if (s.range === null || isFinite(s.range)) state.range = s.range ?? null;
       if (isFinite(s.ptDia) && s.ptDia > 0) state.ptSize = s.ptDia;
       if (isFinite(s.leaderLen) && s.leaderLen >= 0) state.leader = s.leaderLen;
@@ -49,7 +49,7 @@
   }
   function saveSettings() {
     try {
-      const s = { axis: state.axis, tol: state.tol, range: state.range, ptDia: state.ptSize, leaderLen: state.leader, showAbs: $("showAbs").checked, showLabels: $("showLabels").checked, precision: $("precision").value };
+      const s = { axis: state.axis, bands: state.bands, range: state.range, ptDia: state.ptSize, leaderLen: state.leader, showAbs: $("showAbs").checked, showLabels: $("showLabels").checked, precision: $("precision").value };
       SELECTS.forEach((k) => (s[k] = $(k).value));
       localStorage.setItem(KEY, JSON.stringify(s));
     } catch (e) { /* storage unavailable */ }
@@ -137,16 +137,22 @@
   const DIVERGING = [[33, 102, 172], [103, 169, 207], [209, 229, 240], [247, 247, 247], [253, 219, 199], [239, 138, 98], [178, 24, 43]];
   const RAINBOW = [[48, 18, 59], [70, 107, 227], [40, 187, 236], [50, 241, 152], [164, 252, 60], [237, 208, 58], [251, 128, 34], [210, 49, 5], [122, 4, 3]];
   const hex = (c) => "#" + [c.r, c.g, c.b].map((v) => v.toString(16).padStart(2, "0")).join("");
-  const BELOW = { r: 33, g: 102, b: 172 }, WITHIN = { r: 30, g: 160, b: 70 }, ABOVE = { r: 200, g: 30, b: 40 };
+  // Tolerance bands by distance from the datum, either direction: green, yellow, orange, then red beyond.
+  const BAND_COLORS = [{ r: 30, g: 160, b: 70 }, { r: 240, g: 200, b: 0 }, { r: 245, g: 130, b: 20 }, { r: 200, g: 30, b: 40 }];
+  const BAND_NAMES = ["Green", "Yellow", "Orange", "Red"];
+  const bandOf = (d) => { const a = Math.abs(d) - 1e-12; const i = state.bands.findIndex((t) => a <= t); return i < 0 ? 3 : i; };
 
   function buildColorizer(values) {
     const mode = $("colorMode").value;
     if (mode === "tolerance") {
-      const { lo, hi } = state.tol;
+      const counts = [0, 0, 0, 0];
+      values.forEach((d) => counts[bandOf(d)]++);
+      const b = state.bands, u = lenUnitLabel() ? " " + lenUnitLabel() : "";
       return {
-        color: (d) => (d > hi + 1e-12 ? ABOVE : d < lo - 1e-12 ? BELOW : WITHIN),
-        legend: { css: `linear-gradient(90deg, ${hex(BELOW)} 0 33%, ${hex(WITHIN)} 33% 67%, ${hex(ABOVE)} 67%)`,
-                  ticks: [`below ${fmt(lo, true)}`, `${fmt(lo, true)} to ${fmt(hi, true)}`, `above ${fmt(hi, true)}`] },
+        color: (d) => BAND_COLORS[bandOf(d)],
+        counts,
+        legend: { css: `linear-gradient(90deg, ${BAND_COLORS.map((c, i) => `${hex(c)} ${i * 25}% ${(i + 1) * 25}%`).join(", ")})`,
+                  ticks: [`≤ ${lenStr(b[0])}${u} (${counts[0]})`, `≤ ${lenStr(b[1])}${u} (${counts[1]})`, `≤ ${lenStr(b[2])}${u} (${counts[2]})`, `> ${lenStr(b[2])}${u} (${counts[3]})`] },
       };
     }
     if (mode === "sequential") {
@@ -168,20 +174,18 @@
 
   // ---------- tolerance, range & marker size inputs (same units as distances, stored in meters) ----------
   function renderLimits() {
-    $("tolLo").value = lenStr(state.tol.lo, true);
-    $("tolHi").value = lenStr(state.tol.hi, true);
+    state.bands.forEach((t, i) => ($("band" + i).value = lenStr(t)));
     $("range").value = state.range ? lenStr(state.range) : "";
     $("ptSize").value = lenStr(state.ptSize);
     $("leader").value = lenStr(state.leader);
     document.querySelectorAll(".tolUnit").forEach((e) => (e.textContent = lenUnitLabel()));
-    $("tolWithin").textContent = `${lenStr(state.tol.lo, true)} to ${lenStr(state.tol.hi, true)} ${lenUnitLabel()}`.trim();
-    const ph = isFtIn() ? 'e.g. -1/4"' : "e.g. -10";
-    $("tolLo").placeholder = ph; $("tolHi").placeholder = ph.replace("-", "");
+    $("bandBeyond").textContent = `more than ${lenStr(state.bands[2])} ${lenUnitLabel()}`.trim();
   }
   function readLimits() {
-    const lo = parseLen($("tolLo").value), hi = parseLen($("tolHi").value);
+    // band limits are distances from the datum (no sign); kept in increasing order
+    const vals = [0, 1, 2].map((i) => Math.abs(parseLen($("band" + i).value)));
     let bad = false;
-    if (isFinite(lo) && isFinite(hi)) state.tol = { lo: Math.min(lo, hi), hi: Math.max(lo, hi) };
+    if (vals.every((v) => isFinite(v) && v > 0)) state.bands = vals.sort((a, b) => a - b);
     else bad = true;
     const rs = $("range").value.trim(), r = parseLen(rs);
     state.range = rs && isFinite(r) && r > 0 ? r : null;
@@ -190,7 +194,7 @@
     const ld = parseLen($("leader").value);
     if (isFinite(ld) && ld >= 0) state.leader = ld;
     renderLimits();
-    if (bad) msg(isFtIn() ? `Couldn't read a tolerance. Use forms like -1/4", 1/2" or 0'-1 1/8".` : "Couldn't read a tolerance; type a number.", "err");
+    if (bad) msg(isFtIn() ? `Couldn't read a tolerance. Use forms like 1/16", 1/8" or 0'-1 1/4".` : "Couldn't read a tolerance; each band needs a number above 0.", "err");
     return !bad;
   }
 
@@ -537,10 +541,7 @@
       state.results = rows;
       renderResults(cz.legend);
       let note = "";
-      if ($("colorMode").value === "tolerance") {
-        const out = rows.filter((r) => r.color !== WITHIN).length;
-        note = out ? ` ${out} outside tolerance.` : " All within tolerance.";
-      }
+      if (cz.counts) note = " " + cz.counts.map((n, i) => `${BAND_NAMES[i]} ${n}`).join(" · ") + ".";
       msg(`Measured ${rows.length.toLocaleString()} point${rows.length > 1 ? "s" : ""} along ${axis.toUpperCase()}.${note}`, "ok");
     } catch (e) {
       console.error(e);
@@ -654,7 +655,7 @@
       saveSettings(); rerunIfShown();
     };
     $("colorMode").onchange();
-    ["tolLo", "tolHi", "range"].forEach((id) => ($(id).onchange = () => { if (!readLimits()) return; saveSettings(); rerunIfShown(); }));
+    ["band0", "band1", "band2", "range"].forEach((id) => ($(id).onchange = () => { if (!readLimits()) return; saveSettings(); rerunIfShown(); }));
 
     $("btnRun").onclick = run;
     $("btnClear").onclick = clearColors;
