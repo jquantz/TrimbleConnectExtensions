@@ -48,6 +48,10 @@ Trimble Connect loads extensions from an **HTTPS URL**. The manifest has to be s
    - **Select Face**: click a face of a model object. The viewer snaps to surfaces only, and the datum is the spot you clicked on that face. A face that is square to the chosen direction (for example the top of a slab when measuring Z) gives the same datum wherever you click it. If the face is sloped or runs parallel to the direction, the panel says so.
    - **Select Vertex**: click near a corner of a model object. The viewer snaps to vertices only, so the datum is the exact corner point.
    While a pick is waiting, its button reads **Cancel**. The panel names the object that was picked.
+   - **Normal** (under the X/Y/Z boxes): click a face of a model object. The face becomes the datum and distances are measured perpendicular to it, instead of along X, Y or Z. This is useful for sloped slabs, ramps, walls and anything not square to the grid.
+     - **+** is in front of the face, the side its surface faces. **Flip** swaps the signs.
+     - While Normal is active, the Direction row shows *Normal to face*. **High** / **Low** pick the file point farthest in front of or behind the face, **Select Vertex** or typed coordinates move the datum to that spot, and **Select Face** picks a new face. All of these keep the plane parallel to the face.
+     - Click **X**, **Y** or **Z** to go back to measuring along an axis.
    - **Type it**: enter coordinates in X / Y / Z. Only the box for the direction you're measuring matters, so typing an elevation in Z is enough.
    Once a datum is set, the points are measured straight away.
 3. **Distance**: choose the direction (X, Y or Z), the **Units** (m, mm, ft, in, ft-in) and the **Precision**. For decimal units, precision ranges from 0 to 4 decimal places. For ft-in it ranges from 1" to 1/32". The labels update as soon as you change any of these. Under **Display options**:
@@ -82,7 +86,7 @@ Trimble Connect loads extensions from an **HTTPS URL**. The manifest has to be s
 
 ## Updating the hosted extension
 
-GitHub Pages lets browsers keep a saved copy of files for about 10 minutes. `index.html` loads `app.js?v=9`. When you change `app.js`, raise that number so browsers pick up the new script along with the new page.
+GitHub Pages lets browsers keep a saved copy of files for about 10 minutes. `index.html` loads `app.js?v=10`. When you change `app.js`, raise that number so browsers pick up the new script along with the new page.
 
 ## Notes and limits
 

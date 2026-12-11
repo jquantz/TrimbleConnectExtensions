@@ -24,6 +24,7 @@
     leader: 0.3048,       // label leader length, meters (1')
     datumIds: [],         // datum marker markups
     extreme: null,        // "max" | "min" when the datum follows the file's high/low point
+    normal: null,         // unit normal of the picked face, used when axis === "n"
     sort: { key: "d", dir: -1 },
     bands: [0.0015875, 0.003175, 0.00635], // tolerance band limits, meters (1/16", 1/8", 1/4")
     range: null,          // meters, or null for auto
@@ -38,7 +39,7 @@
       const s = JSON.parse(localStorage.getItem(KEY) || "{}");
       SELECTS.forEach((k) => { if (s[k] !== undefined) $(k).value = s[k]; });
       if (s.showAbs !== undefined) $("showAbs").checked = s.showAbs;
-      if (s.axis) state.axis = s.axis;
+      if (s.axis) state.axis = s.axis === "n" ? "z" : s.axis; // Normal needs a face picked this session
       if (Array.isArray(s.bands) && s.bands.length === 3 && s.bands.every((v) => isFinite(v) && v > 0)) state.bands = s.bands;
       if (s.range === null || isFinite(s.range)) state.range = s.range ?? null;
       if (isFinite(s.ptDia) && s.ptDia > 0) state.ptSize = s.ptDia;
@@ -405,9 +406,23 @@
     const res = await state.api.markup.addTextMarkup([{
       color: { r: 0, g: 99, b: 163, a: 255 },
       start: mmPick(p), end: mmPick({ x: p.x, y: p.y, z: p.z + Math.max(leaderM(), 0.3) * 1.5 }),
-      text: `DATUM ${state.axis.toUpperCase()} = ${fmt(p[state.axis])}`,
+      text: state.axis === "n" ? "DATUM FACE" : `DATUM ${state.axis.toUpperCase()} = ${fmt(p[state.axis])}`,
     }]);
     state.datumIds = (res || []).map((m) => m.id).filter((id) => id !== undefined);
+  }
+
+  // ---------- measuring direction: X, Y, Z or normal to a picked face ----------
+  const dirVec = () => (state.axis === "n" ? state.normal : { x: +(state.axis === "x"), y: +(state.axis === "y"), z: +(state.axis === "z") });
+  const along = (p) => { const v = dirVec(); return p.x * v.x + p.y * v.y + p.z * v.z; };
+  const axisName = () => (state.axis === "n" ? "normal to face" : state.axis.toUpperCase());
+  const vecStr = (v) => `(${[v.x, v.y, v.z].map((c) => (Math.abs(c) < 5e-4 ? 0 : c).toFixed(3)).join(", ")})`;
+
+  function renderAxisUI() {
+    const n = state.axis === "n";
+    document.querySelectorAll("#axisSeg button").forEach((x) => x.classList.toggle("on", x.dataset.axis === state.axis));
+    $("dirNote").classList.toggle("hidden", !n);
+    $("btnNormal").classList.toggle("active", n && state.picking !== "normal");
+    $("btnFlip").disabled = !n;
   }
 
   // ---------- datum ----------
@@ -433,10 +448,11 @@
 
   function datumFromInputs(silent) {
     const v = AXES.map((a) => parseFloat($("d" + a.toUpperCase()).value));
-    // only the measured direction matters; fill blanks with 0 so a single typed elevation is enough
-    if (isNaN(v[AXES.indexOf(state.axis)])) return false;
+    // only the measured direction matters; fill blanks with 0 so a single typed elevation is enough.
+    // Normal to a face uses all three coordinates.
+    if (state.axis === "n" ? v.some((x) => isNaN(x)) : isNaN(v[AXES.indexOf(state.axis)])) return false;
     const p = { x: fromUnit(v[0] || 0), y: fromUnit(v[1] || 0), z: fromUnit(v[2] || 0) };
-    setDatum(p, `Typed coordinates (${coordUnitLabel()}).`, silent === true);
+    setDatum(p, `Typed coordinates (${coordUnitLabel()}).${state.axis === "n" ? " Plane parallel to the picked face." : ""}`, silent === true);
     return true;
   }
 
@@ -450,9 +466,12 @@
   // sets the datum without measuring; returns false if not following an extreme
   function resolveExtreme() {
     if (!state.extreme || !file.raw.length) return false;
-    const a = state.axis, pts = filePoints(), which = state.extreme;
-    const best = pts.reduce((b, fp) => ((which === "max" ? fp.p[a] > b.p[a] : fp.p[a] < b.p[a]) ? fp : b), pts[0]);
-    setDatum(best.p, `${which === "max" ? "Highest" : "Lowest"} ${a.toUpperCase()} in the file: Pt ${best.id}.`, true);
+    const pts = filePoints(), which = state.extreme;
+    const best = pts.reduce((b, fp) => ((which === "max" ? along(fp.p) > along(b.p) : along(fp.p) < along(b.p)) ? fp : b), pts[0]);
+    const what = state.axis === "n"
+      ? `${which === "max" ? "Farthest in front of" : "Farthest behind"} the face: Pt ${best.id}. Plane parallel to the picked face.`
+      : `${which === "max" ? "Highest" : "Lowest"} ${state.axis.toUpperCase()} in the file: Pt ${best.id}.`;
+    setDatum(best.p, what, true);
     state.extreme = which; markExtreme();
     return true;
   }
@@ -468,6 +487,7 @@
   const PICK_MODES = {
     face: { btn: "btnFace", label: "Select Face", snap: ["surface"], text: "Click a face of an object" },
     vertex: { btn: "btnVertex", label: "Select Vertex", snap: ["point"], text: "Click near a corner of an object" },
+    normal: { btn: "btnNormal", label: "Normal", snap: ["surface"], text: "Click the face to measure from" },
   };
 
   async function startPick(mode) {
@@ -483,6 +503,7 @@
   async function stopPick() {
     state.picking = false;
     Object.values(PICK_MODES).forEach((m) => { $(m.btn).textContent = m.label; $(m.btn).classList.remove("active"); });
+    renderAxisUI();
     try { await state.api.viewer.activateTool("reset"); } catch (e) {}
   }
 
@@ -515,7 +536,16 @@
       name = await objectName(d.modelId, d.objectRuntimeId);
     }
     const on = name ? ` of ${name}` : "";
-    if (mode === "vertex") return setDatum(p, `Vertex${on}${unitNote}.`);
+    if (mode === "vertex") return setDatum(p, `Vertex${on}${unitNote}.${state.axis === "n" ? " Plane parallel to the picked face." : ""}`);
+    // Normal: the face's normal becomes the measuring direction (also when re-picking a face while in Normal)
+    if (mode === "normal" || (mode === "face" && state.axis === "n")) {
+      const n = d.normal, len = n ? Math.hypot(n.x || 0, n.y || 0, n.z || 0) : 0;
+      if (!(len > 1e-9)) return msg("The viewer didn't report a direction for that face. Try clicking it again.", "err");
+      state.normal = { x: (n.x || 0) / len, y: (n.y || 0) / len, z: (n.z || 0) / len };
+      state.axis = "n"; state.flipped = false;
+      renderAxisUI(); saveSettings();
+      return setDatum(p, `Face${on}${unitNote}. Measuring normal to it; + is in front of the face. Normal ${vecStr(state.normal)}.`);
+    }
     if (mode === "face") {
       // A face square to the measuring direction gives the same datum wherever it is clicked.
       const n = d.normal, ax = state.axis, A = ax.toUpperCase();
@@ -543,8 +573,9 @@
     running = true; $("btnRun").disabled = true;
     try {
       readLimits(); saveSettings();
-      const axis = state.axis, dv = state.datum[axis];
-      const rows = filePoints().map((fp) => ({ id: fp.id, name: fp.name, p: fp.p, d: fp.p[axis] - dv }));
+      if (state.axis === "n" && !state.normal) state.axis = "z";
+      const dv = along(state.datum);
+      const rows = filePoints().map((fp) => ({ id: fp.id, name: fp.name, p: fp.p, d: along(fp.p) - dv }));
       const cz = buildColorizer(rows.map((r) => r.d));
       rows.forEach((r) => (r.color = cz.color(r.d)));
       msg("Labeling points…");
@@ -555,7 +586,7 @@
       renderResults(cz.legend);
       let note = "";
       if (cz.counts) note = " " + cz.counts.map((n, i) => `${BAND_NAMES[i]} ${n}`).join(" · ") + ".";
-      msg(`Measured ${rows.length.toLocaleString()} point${rows.length > 1 ? "s" : ""} along ${axis.toUpperCase()}.${note}`, "ok");
+      msg(`Measured ${rows.length.toLocaleString()} point${rows.length > 1 ? "s" : ""} ${state.axis === "n" ? "normal to the face" : "along " + state.axis.toUpperCase()}.${note}`, "ok");
     } catch (e) {
       console.error(e);
       msg("Something went wrong: " + (e && e.message ? e.message : e), "err");
@@ -606,11 +637,13 @@
   }
 
   function csv() {
-    const cu = coordUnitLabel(), axis = state.axis.toUpperCase(), dp = isFtIn() ? 4 : Math.max(prec(), 3);
+    const cu = coordUnitLabel(), axis = state.axis === "n" ? "Normal" : state.axis.toUpperCase(), dp = isFtIn() ? 4 : Math.max(prec(), 3);
     const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
     const d = state.datum;
     const lines = [
-      `# ${file.name}; datum ${axis} = ${toUnit(d[state.axis]).toFixed(dp)} ${cu}`,
+      state.axis === "n"
+        ? `# ${file.name}; datum face through ${toUnit(d.x).toFixed(dp)}, ${toUnit(d.y).toFixed(dp)}, ${toUnit(d.z).toFixed(dp)} ${cu}; normal ${vecStr(state.normal)}`
+        : `# ${file.name}; datum ${axis} = ${toUnit(d[state.axis]).toFixed(dp)} ${cu}`,
       ["Point", `X (${cu})`, `Y (${cu})`, `Z (${cu})`, `Distance ${axis} (${cu})`, `Distance ${axis} (formatted)`, "Color"].join(","),
     ];
     state.results.forEach((r) => lines.push([q(r.name), toUnit(r.p.x).toFixed(dp), toUnit(r.p.y).toFixed(dp), toUnit(r.p.z).toFixed(dp),
@@ -634,15 +667,27 @@
 
     $("btnFace").onclick = () => startPick("face");
     $("btnVertex").onclick = () => startPick("vertex");
+    $("btnNormal").onclick = () => startPick("normal");
+    $("btnFlip").onclick = () => {
+      if (state.axis !== "n" || !state.normal) return;
+      state.normal = { x: -state.normal.x, y: -state.normal.y, z: -state.normal.z };
+      state.flipped = !state.flipped;
+      const FRONT = "+ is in front of the face", BACK = "+ is behind the face (flipped)";
+      $("datumSrc").textContent = $("datumSrc").textContent
+        .replace(/Normal \([^)]*\)\./, `Normal ${vecStr(state.normal)}.`)
+        .replace(state.flipped ? FRONT : BACK, state.flipped ? BACK : FRONT);
+      resolveExtreme();
+      if (state.datum && file.raw.length) run();
+      msg("Flipped: + and − have swapped sides of the face.", "ok");
+    };
     $("btnHigh").onclick = () => datumFromExtreme("max");
     $("btnLow").onclick = () => datumFromExtreme("min");
     ["dX", "dY", "dZ"].forEach((id) => ($(id).onchange = () => datumFromInputs()));
 
     document.querySelectorAll("#axisSeg button").forEach((b) => {
-      b.classList.toggle("on", b.dataset.axis === state.axis);
       b.onclick = () => {
         state.axis = b.dataset.axis;
-        document.querySelectorAll("#axisSeg button").forEach((x) => x.classList.toggle("on", x === b));
+        renderAxisUI();
         resolveExtreme(); // a high/low datum moves to the extreme in the new direction
         renderDatum(); saveSettings();
         if (state.datum && file.raw.length) run(); else drawDatumMarker().catch(() => {});
@@ -705,6 +750,7 @@
     const saved = loadSettings();
     fillPrecision(saved.precision || DEFAULT_PREC[unit()]);
     wireUI();
+    renderAxisUI();
     renderDatum();
     renderLimits();
     const WS = window.__demoHost || window.TrimbleConnectWorkspace;

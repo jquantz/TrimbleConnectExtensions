@@ -134,6 +134,11 @@
       <b>Y</b><input type="number" step="any" id="dY" />
       <b>Z</b><input type="number" step="any" id="dZ" />
     </div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnNormal" title="Click a face; distances are then measured perpendicular to it">Normal</button>
+      <button id="btnFlip" disabled title="Swap which side of the face counts as +">Flip</button>
+      <span class="hint" style="margin:0">measure perpendicular to a selected face</span>
+    </div>
     <div id="datumSrc">No datum set. Use the file's High or Low point, select a face or vertex of the model, or type coordinates.</div>
   </section>
 
@@ -144,6 +149,7 @@
       <div class="seg" id="axisSeg">
         <button data-axis="x">X</button><button data-axis="y">Y</button><button data-axis="z" class="on">Z</button>
       </div>
+      <span id="dirNote" class="hint hidden" style="margin:0;color:var(--blue)">Normal to face</span>
     </div>
     <div class="row">
       <label for="units">Units</label>
@@ -229,6 +235,6 @@
     <p class="hint">Click a row to zoom to that point.</p>
   </section>
 
-  <script src="app.js?v=9"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
